@@ -4,7 +4,7 @@ heading: A Jellyfin client for Windows
 description: Jellocal is a free, open-source Jellyfin desktop client for Windows on x86_64. Plays MKV, AV1 and HDR directly and downloads for offline viewing.
 summary: Download, what plays directly, HDR, and where your data lives.
 platform: Windows
-updated: '2026-12-12'
+updated: '2026-12-13'
 order: 3
 ---
 
@@ -12,13 +12,23 @@ Jellocal runs on Windows on x86_64.
 
 ## Install
 
-Download the Windows archive from the
+Download the installer, `jellocal-<version>-x86_64-pc-windows-msvc-setup.exe`, from the
 [latest release](https://github.com/mattsverse/jellocal/releases/latest), check it against the
-release's `SHA256SUMS`, unzip it and run `jellocal.exe`. Release builds update themselves.
+release's `SHA256SUMS`, and run it. It installs for you only, into
+`%LOCALAPPDATA%\Programs\Jellocal`, without asking for administrator rights, and adds Jellocal to
+the Start menu, with a desktop shortcut if you want one. Run it with `/S` to install silently.
+
+The installer isn't code-signed yet, so SmartScreen may warn before it runs: choose *More info*,
+then *Run anyway*.
+
+Releases up to 0.6.0 have no installer. For those, unzip
+`jellocal-<version>-x86_64-pc-windows-msvc.zip` and run `jellocal.exe` inside.
+
+Either way, release builds update themselves.
 
 ## What plays directly
 
-Jellocal plays through GStreamer, which comes in the archive next to the app, so there's nothing
+Jellocal plays through GStreamer, which comes with the app, so there's nothing
 else to install. It plays what Jellyfin libraries usually hold as it is: MKV, MP4, WebM and
 other containers, with H.264, HEVC, AV1 or VP9 video and AAC, Opus, DTS, TrueHD or other audio.
 Your server converts anything else to MKV while you watch.
@@ -46,6 +56,12 @@ Xbox, PlayStation, Switch Pro and other controllers work while Jellocal's window
 
 Downloads, settings and sign-ins are in `%APPDATA%\jellocal`. Your access token is stored in
 Credential Manager.
+
+## Uninstall
+
+Uninstall Jellocal from Settings → Apps. Your downloads, settings and sign-ins stay in
+`%APPDATA%\jellocal`, so a reinstall picks up where you left off; delete that folder to remove
+them too.
 
 ## Updates
 

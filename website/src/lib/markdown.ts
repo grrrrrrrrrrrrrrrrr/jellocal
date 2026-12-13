@@ -33,7 +33,7 @@ export function buildLlmsTxt(): string {
     '## Project links',
     '',
     `- [GitHub repository](${REPO_URL}): Source code, issue tracker, and development docs.`,
-    `- [Latest release downloads](${RELEASES_URL}): macOS .dmg, Linux .deb/.rpm, Windows archives, and SHA256SUMS.`,
+    `- [Latest release downloads](${RELEASES_URL}): macOS .dmg, Linux .deb/.rpm, the Windows installer and ZIP, and SHA256SUMS.`,
     `- [MIT License](${REPO_URL}/blob/main/LICENSE): Licensing terms.`,
     '',
   ].join('\n')

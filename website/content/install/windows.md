@@ -3,9 +3,10 @@ platform: Windows
 label: 64-bit
 download:
   label: Download for Windows
-  file: jellocal-{version}-x86_64-pc-windows-msvc.zip
+  file: jellocal-{version}-x86_64-pc-windows-msvc-setup.exe
 guide: jellyfin-client-for-windows
 order: 3
 ---
 
-Unzip the archive and run the app inside. It keeps itself up to date.
+Run the installer. It needs no administrator rights, adds Jellocal to the Start menu, and the app
+keeps itself up to date.
