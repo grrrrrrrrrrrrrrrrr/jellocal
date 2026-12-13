@@ -299,6 +299,7 @@ jobs:
             if ((Get-Content "$dir\$file") -ne 'not the release''s') { Fail "The installer replaced or removed $file." }
           }
           if (-not (Test-Path $shortcut)) { Fail 'No Start menu shortcut.' }
+          if (-not (Test-Path "$dir\Jellocal-LICENSE.txt")) { Fail 'No license notice.' }
           $entry = Get-ItemProperty $key
           if ($entry.DisplayVersion -ne $env:VERSION) { Fail "Registered as $($entry.DisplayVersion)." }
           if ($entry.InstallLocation -ne $dir) { Fail "Registered at $($entry.InstallLocation)." }

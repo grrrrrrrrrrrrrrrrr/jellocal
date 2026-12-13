@@ -23,6 +23,7 @@ RequestExecutionLevel user
 !define APP "Jellocal"
 !define EXE "jellocal.exe"
 !define ICON "jellocal.ico"
+!define LICENSE "Jellocal-LICENSE.txt"
 !define UNINSTALLER "Uninstall Jellocal.exe"
 !define MANIFEST "jellocal-files.txt"
 ; Read by the app too, to keep DisplayVersion current after it updates itself
@@ -106,9 +107,13 @@ FunctionEnd
 !macro REMOVE_LISTED UN
 Function ${UN}RemoveListed
   StrCpy $R9 ""
+  IfFileExists "$INSTDIR\${MANIFEST}" 0 done
   ClearErrors
   FileOpen $0 "$INSTDIR\${MANIFEST}" r
-  IfErrors done
+  IfErrors 0 next
+  ; There but unreadable: carrying on would lose track of the release's files.
+  StrCpy $R9 "$INSTDIR\${MANIFEST}"
+  Return
   next:
     ClearErrors
     FileRead $0 $1
@@ -169,8 +174,10 @@ Section "Install"
 
   SetOutPath "$INSTDIR"
   ; Not the release's README and LICENSE: the manifest leaves them out, so nothing would remove
-  ; them, and the folder chosen may have its own.
+  ; them, and the folder chosen may have its own. The license notice goes under a name of the
+  ; installer's own instead, as the icon does.
   File /r /x README.md /x LICENSE "${SOURCE}/*.*"
+  File "/oname=${LICENSE}" "${SOURCE}/LICENSE"
   File "${ICON}"
   WriteUninstaller "$INSTDIR\${UNINSTALLER}"
 
@@ -200,6 +207,7 @@ Section "Uninstall"
   Call un.RemoveListed
   Call un.StopIfNotRemoved
   Delete "$INSTDIR\${ICON}"
+  Delete "$INSTDIR\${LICENSE}"
   Delete "$INSTDIR\${UNINSTALLER}"
   RMDir "$INSTDIR"
 
