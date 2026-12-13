@@ -17,8 +17,8 @@ use crate::nav::Nav;
 use crate::player::{MediaPlayer, Source, Speed, Status};
 use crate::queue;
 use crate::store::{
-    self, DownloadIndex, DownloadKey, DownloadRecord, Paths, PendingDownload, Session, Settings,
-    Store,
+    self, DownloadIndex, DownloadKey, DownloadRecord, HomeLibraries, Paths, PendingDownload,
+    Session, Settings, Store,
 };
 use crate::subtitles::{self, Cues, Preference};
 use crate::sync;
@@ -66,8 +66,8 @@ pub enum Loadable<T> {
     Failed(String),
 }
 
-/// Which list is open over its button.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Which menu is open.
+#[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
     StreamQuality,
     DownloadQuality,
@@ -77,6 +77,11 @@ pub enum Menu {
     DownloadAudio,
     /// The header's server switcher.
     Servers,
+    /// A library card's context menu on Home.
+    Library {
+        id: String,
+        point: rune::PointerPress,
+    },
     /// The player's chapters.
     Chapters,
     /// How a library is sorted.
@@ -342,6 +347,8 @@ pub struct App {
 
     pub nav: Nav,
     pub libraries: Loadable<Vec<BaseItem>>,
+    /// The current account's selection, if it has customised Home.
+    pub home_libraries: Option<HomeLibraries>,
     /// What's started and not finished on the server in use, for Home's "Continue watching".
     /// Offline, Home takes it from the downloads instead (see [`App::continue_watching`]).
     pub resume: Loadable<Vec<BaseItem>>,
@@ -389,7 +396,7 @@ pub struct App {
     /// Playback volume, 0 to 1, kept from one item to the next.
     pub volume: f32,
     pub updater: Updater,
-    /// The list open over the player's options button, or a download's quality or audio button.
+    /// The menu open over the page or player.
     pub menu: Option<Menu>,
     /// Audio tracks picked beside a Download button, by item id, before it's pressed.
     pub download_audio: HashMap<String, i32>,
@@ -475,6 +482,7 @@ impl App {
             },
             nav: Nav::new(Page::Home),
             libraries: Loadable::Loading,
+            home_libraries: session.as_ref().and_then(|s| store.home_libraries(s)),
             resume: Loadable::Loading,
             resume_asked: 0,
             folders: Folders::default(),
@@ -747,7 +755,7 @@ impl App {
         // The options menu opens with every list closed.
         self.player_section = None;
         self.filter_section = None;
-        self.menu = if self.menu == Some(menu) {
+        self.menu = if self.menu.as_ref() == Some(&menu) {
             None
         } else {
             Some(menu)
@@ -1070,6 +1078,7 @@ impl App {
         if !keep_add_server {
             self.server_input = TextEdit::new(session.server_url.clone());
         }
+        self.home_libraries = self.store.home_libraries(&session);
         self.session = Some(session);
         self.reload_sessions();
         self.adding_server = keep_add_server;
@@ -1140,6 +1149,43 @@ impl App {
         if let Ok(names) = self.store.server_names() {
             self.server_names = names;
         }
+    }
+
+    /// Start with the libraries currently on offer. Once customised, only the chosen ids
+    /// show, even if the server adds libraries or changes their order.
+    fn change_home_libraries(&mut self, change: impl FnOnce(&mut HomeLibraries)) {
+        let (Some(session), Loadable::Ready(libraries)) = (&self.session, &self.libraries) else {
+            return;
+        };
+        let saved = self.store.update_home_libraries(session, |current| {
+            let mut home = current.unwrap_or_else(|| HomeLibraries {
+                selected: libraries.iter().map(|l| l.id.clone()).collect(),
+                show_all: false,
+            });
+            change(&mut home);
+            home
+        });
+        match saved {
+            Ok(home) => self.home_libraries = Some(home),
+            Err(e) => self.toast = Some(format!("Couldn't save the Home selection: {e}")),
+        }
+    }
+
+    pub fn set_show_all_libraries(&mut self, show: bool) {
+        self.change_home_libraries(|home| home.show_all = show);
+    }
+
+    pub fn set_library_visible(&mut self, id: &str, visible: bool) {
+        self.menu = None;
+        self.change_home_libraries(|home| {
+            if visible {
+                home.selected.insert(id.to_owned());
+            } else {
+                home.selected.remove(id);
+                // Hiding a card takes effect even while showing all libraries.
+                home.show_all = false;
+            }
+        });
     }
 
     /// (Re)loads the libraries; also the "retry" when offline.
@@ -1218,6 +1264,9 @@ impl App {
         match e {
             ApiError::Unauthorized => self.drop_session(e.to_string()),
             ApiError::Unreachable(why) => {
+                if matches!(self.menu, Some(Menu::Library { .. })) {
+                    self.menu = None;
+                }
                 self.connection = Connection::Offline(why);
                 self.libraries = Loadable::Failed("Offline".into());
             }
@@ -1470,6 +1519,8 @@ impl App {
         }
         self.session_gen.fetch_add(1, Ordering::Relaxed);
         self.session = None;
+        self.home_libraries = None;
+        self.menu = None;
         self.client = None;
         self.connection = Connection::Checking;
         self.libraries = Loadable::Loading;
@@ -1523,6 +1574,7 @@ impl App {
     }
 
     pub fn open_search(&mut self, tx: &mut Tx) {
+        self.menu = None;
         if self.page() != &Page::Search {
             self.nav.push(Page::Search);
         }

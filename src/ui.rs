@@ -223,7 +223,8 @@ fn waiting(label: &str, t: &Theme, dark: bool) -> El {
 /// A picker for a streaming or download quality, as a rune-kit `Select` whose menu is mounted
 /// in the overlay layer. `key` is its element key; `menu` says which setting it changes.
 fn quality_select(s: &App, key: &str, menu: Menu, k: &Kit, placement: Placement) -> El {
-    let (current, title) = if menu == Menu::DownloadQuality {
+    let download = menu == Menu::DownloadQuality;
+    let (current, title) = if download {
         (s.settings.download_quality, "Download quality")
     } else {
         (s.settings.stream_quality, "Streaming quality")
@@ -236,12 +237,12 @@ fn quality_select(s: &App, key: &str, menu: Menu, k: &Kit, placement: Placement)
             .width(170.0)
             .menu_width(200.0)
             .placement(placement)
-            .open(s.menu == Some(menu))
-            .on_toggle(move |s: &mut App| s.toggle_menu(menu))
+            .open(s.menu.as_ref() == Some(&menu))
+            .on_toggle(move |s: &mut App| s.toggle_menu(menu.clone()))
             .on_close(|s: &mut App| s.menu = None)
             .on_choose(move |s: &mut App, label: &str, _: &mut Tx| {
                 if let Some(q) = Quality::ALL.into_iter().find(|q| q.label() == label) {
-                    if menu == Menu::DownloadQuality {
+                    if download {
                         s.set_download_quality(q);
                     } else {
                         s.set_stream_quality(q);
@@ -283,8 +284,8 @@ fn audio_select(
             .width(170.0)
             .menu_width(300.0)
             .placement(placement)
-            .open(s.menu == Some(menu))
-            .on_toggle(move |s: &mut App| s.toggle_menu(menu))
+            .open(s.menu.as_ref() == Some(&menu))
+            .on_toggle(move |s: &mut App| s.toggle_menu(menu.clone()))
             .on_close(|s: &mut App| s.menu = None)
             .on_choose(move |s: &mut App, label: &str, _: &mut Tx| {
                 if let Some((_, index)) = by_label.iter().find(|(l, _)| l == label) {
@@ -1199,18 +1200,7 @@ fn home(s: &App, t: &Theme, dark: bool, scale: f32) -> El {
         content = content.child(section);
     }
     match &s.libraries {
-        Loadable::Ready(libs) => {
-            content = content.child(section("Libraries", t));
-            if libs.is_empty() {
-                content = content.child(
-                    text("Your account has no libraries.")
-                        .font(type_::BODY)
-                        .color(t.text_secondary),
-                );
-            } else {
-                content = content.child(grid(libs.iter().map(|l| card(s, l, scale, t, dark))));
-            }
-        }
+        Loadable::Ready(libs) => content = content.child(home_libraries(s, libs, t, dark, scale)),
         Loadable::Loading if s.session.is_some() => {
             content = content.child(section("Libraries", t)).child(skeleton_grid(
                 "loading/libraries",
@@ -1249,6 +1239,90 @@ fn home(s: &App, t: &Theme, dark: bool, scale: f32) -> El {
             ));
     }
     scroll_page(s, content)
+}
+
+/// The switch reveals hidden cards in their original places so they can be opened or restored.
+fn home_libraries(s: &App, libraries: &[BaseItem], t: &Theme, dark: bool, scale: f32) -> El {
+    let home = s.home_libraries.as_ref();
+    let hidden = |library: &BaseItem| home.is_some_and(|h| !h.selected.contains(&library.id));
+    let show_all = home.is_some_and(|h| h.show_all);
+    let mut heading = row().w_full().items_center().child(section("Libraries", t));
+    // The choice also applies to libraries the server adds after this page loads.
+    if home.is_some() && !libraries.is_empty() {
+        heading = heading.child(spacer()).child(
+            Switch::new(show_all)
+                .label("Show all")
+                .on_toggle(move |s: &mut App| s.set_show_all_libraries(!show_all))
+                .build(kit(dark))
+                .key("home/show-all"),
+        );
+    }
+    let mut cards = libraries
+        .iter()
+        .filter(|l| show_all || !hidden(l))
+        .peekable();
+    let body = if cards.peek().is_none() {
+        text(if libraries.is_empty() {
+            "Your account has no libraries."
+        } else {
+            "All libraries are hidden. Turn on Show all to see them."
+        })
+        .font(type_::BODY)
+        .color(t.text_secondary)
+    } else {
+        grid(cards.map(|l| library_card(s, l, hidden(l), scale, t, dark)))
+    };
+    col().w_full().gap(26.0).child(heading).child(body)
+}
+
+fn library_card(
+    s: &App,
+    library: &BaseItem,
+    hidden: bool,
+    scale: f32,
+    t: &Theme,
+    dark: bool,
+) -> El {
+    let mut tile = card(s, library, scale, t, dark);
+    if hidden {
+        tile = tile.description("Hidden from Home").child(
+            text("Hidden from Home")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        );
+    }
+    if let Some(Menu::Library { id, point }) = &s.menu
+        && id == &library.id
+    {
+        let action = if hidden {
+            "Show on Home"
+        } else {
+            "Hide from Home"
+        };
+        let id = id.clone();
+        let menu = KitMenu::new("home/library-menu")
+            .label(&library.name)
+            .at(point.x, point.y)
+            .focus_return(card_key(s, library))
+            .open(true)
+            .item(MenuItem::new(action).key("home/visibility").on_select_tx(
+                move |s: &mut App, tx| {
+                    s.set_library_visible(&id, hidden);
+                    if !hidden {
+                        tx.focus_when_shown("home/show-all", tx.focus_visible());
+                    }
+                },
+            ))
+            .on_close(|s: &mut App| s.menu = None);
+        with_layer(|layer| menu.build_overlay(kit(dark), layer));
+    }
+    let id = library.id.clone();
+    tile.on_secondary_press(move |s: &mut App, point, _| {
+        s.menu = Some(Menu::Library {
+            id: id.clone(),
+            point,
+        });
+    })
 }
 
 /// Home's "Continue watching": a row of what's started and not finished, the latest first.
@@ -3657,5 +3731,150 @@ fn landing(s: &App) -> nav::Landing {
             page: nav::page_key(s.page()),
             header: Some("header"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{Paths, Session, Store};
+    use rune::Runtime;
+
+    fn home_with(paths: Paths, ids: &[&str]) -> Runtime<App> {
+        Store::open(&paths)
+            .unwrap()
+            .save_session(&Session {
+                server_id: "server".into(),
+                user_id: "alice".into(),
+                ..Session::default()
+            })
+            .unwrap();
+        let size = (1100.0, 720.0);
+        let app = rune::App::new(rune::AppSpec {
+            on_key: Some(on_key),
+            ..rune::AppSpec::new("Libraries", size, crate::replaced_by_init, view)
+        });
+        let handle = app.handle();
+        let mut rt = app
+            .init(move || App::new(paths, handle))
+            .headless_runtime(size, rune::Env::default());
+        rt.state.connection = Connection::Online;
+        rt.state.libraries = Loadable::Ready(
+            ids.iter()
+                .map(|&id| BaseItem {
+                    id: id.into(),
+                    name: id.into(),
+                    kind: "CollectionFolder".into(),
+                    is_folder: true,
+                    ..BaseItem::default()
+                })
+                .collect(),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt
+    }
+
+    fn visibility(rt: &mut Runtime<App>, card: &str, action: &str) {
+        let (x, y) = rt.find(card).expect("library card");
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        rt.frame(0.0);
+        rt.settle_all();
+        assert_eq!(rt.state.page(), &Page::Home, "right-click stays on Home");
+        rt.click_by_role("menuitem", action);
+        rt.settle_all();
+        assert!(rt.state.menu.is_none(), "the context menu closes");
+    }
+
+    #[test]
+    fn home_can_hide_every_library_and_restore_just_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            root: dir.path().to_owned(),
+        };
+        let mut rt = home_with(paths, &["movies", "shows"]);
+        visibility(&mut rt, "card/server_movies", "Hide from Home");
+        assert!(rt.find("card/server_movies").is_none(), "movies hidden");
+        visibility(&mut rt, "card/server_shows", "Hide from Home");
+        assert!(rt.find("card/server_shows").is_none(), "shows hidden too");
+        assert_eq!(
+            rt.presented_focus_key(),
+            Some("home/show-all"),
+            "focus moves to the switch"
+        );
+        rt.click_by_role("switch", "Show all");
+        assert!(
+            rt.find("card/server_shows").is_some(),
+            "all libraries visible"
+        );
+        visibility(&mut rt, "card/server_movies", "Show on Home");
+        rt.click_by_role("switch", "Show all");
+        assert!(rt.find("card/server_shows").is_none(), "shows still hidden");
+        assert!(rt.find("card/server_movies").is_some(), "movies restored");
+        rt.click_by_role("switch", "Show all");
+        visibility(&mut rt, "card/server_movies", "Hide from Home");
+        assert!(
+            rt.find("card/server_movies").is_none(),
+            "hiding leaves Show all"
+        );
+    }
+
+    #[test]
+    fn home_remembers_the_selected_libraries_per_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            root: dir.path().to_owned(),
+        };
+        let ids = ["movies", "shows", "books"];
+        let mut rt = home_with(paths.clone(), &ids);
+        let mut other = home_with(paths.clone(), &ids);
+        visibility(&mut rt, "card/server_shows", "Hide from Home");
+        // A second instance still has its original settings when it saves a playback change.
+        other.state.set_autoplay(false);
+        drop(other);
+        let mut other = home_with(paths.clone(), &ids);
+        assert!(
+            other.find("card/server_shows").is_none(),
+            "Autoplay kept the selection"
+        );
+        visibility(&mut rt, "card/server_books", "Hide from Home");
+        // Show all in the other instance still knows only about the first hide.
+        other.click_by_role("switch", "Show all");
+        other.click_by_role("switch", "Show all");
+        drop(other);
+        drop(rt);
+        let mut rt = home_with(paths, &["shows", "music", "movies", "books"]);
+        assert!(
+            rt.find("card/server_books").is_none(),
+            "Show all kept the second hide"
+        );
+        assert!(
+            rt.find("card/server_movies").is_some(),
+            "selection survives restart and reorder"
+        );
+        assert!(rt.find("card/server_shows").is_none(), "shows stay hidden");
+        assert!(
+            rt.find("card/server_music").is_none(),
+            "new library isn't selected"
+        );
+        rt.click_by_role("switch", "Show all");
+        rt.click("card/server_shows");
+        assert!(
+            matches!(rt.state.page(), Page::Folder(item) if item.id == "shows"),
+            "a revealed library can still be opened"
+        );
+        let mut session = rt.state.session.clone().unwrap();
+        session.user_id = "bob".into();
+        assert!(
+            rt.state.store.home_libraries(&session).is_none(),
+            "another user's own Home"
+        );
+        session.user_id = "alice".into();
+        session.server_id = "other".into();
+        assert!(
+            rt.state.store.home_libraries(&session).is_none(),
+            "another server's own Home"
+        );
     }
 }

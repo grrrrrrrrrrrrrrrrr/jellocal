@@ -12,7 +12,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use rusqlite_migration::{M, Migrations};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -23,6 +23,7 @@ const CREDENTIAL_SERVICE: &str = "jellocal";
 const MIGRATION_LIST: &[M<'static>] = &[
     M::up(include_str!("../migrations/0001_init.sql")),
     M::up(include_str!("../migrations/0002_library_views.sql")),
+    M::up(include_str!("../migrations/0003_home_libraries.sql")),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_LIST);
 
@@ -236,6 +237,45 @@ impl Store {
             [to_json(settings)?],
         )?;
         Ok(())
+    }
+
+    /// The account's Home selection. Until the first hide all libraries are shown.
+    pub fn home_libraries(&self, session: &Session) -> Option<HomeLibraries> {
+        Self::read_home_libraries(&self.conn, session).unwrap_or_else(|e| {
+            eprintln!("jellocal: couldn't read the Home selection: {e}");
+            None
+        })
+    }
+
+    fn read_home_libraries(
+        conn: &Connection,
+        session: &Session,
+    ) -> rusqlite::Result<Option<HomeLibraries>> {
+        conn.query_row(
+            "SELECT selection FROM home_libraries WHERE server_id = ?1 AND user_id = ?2",
+            params![session.server_id, session.user_id],
+            |r| json_col(r, 0),
+        )
+        .optional()
+    }
+
+    /// Take the write lock before reading so edits from two instances cannot lose each other.
+    pub fn update_home_libraries(
+        &mut self,
+        session: &Session,
+        change: impl FnOnce(Option<HomeLibraries>) -> HomeLibraries,
+    ) -> rusqlite::Result<HomeLibraries> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let home = change(Self::read_home_libraries(&tx, session)?);
+        tx.execute(
+            "INSERT OR REPLACE INTO home_libraries (server_id, user_id, selection)
+             VALUES (?1, ?2, ?3)",
+            params![session.server_id, session.user_id, to_json(&home)?],
+        )?;
+        tx.commit()?;
+        Ok(home)
     }
 
     /// How `library` on `server_id` was last sorted and filtered; `None` when it never was, or
@@ -579,6 +619,13 @@ fn enum_col<T: DeserializeOwned>(r: &Row<'_>, idx: usize) -> rusqlite::Result<T>
     serde_json::from_value(serde_json::Value::String(raw)).map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Text, e.into())
     })
+}
+
+/// A custom Home selection. Showing all libraries leaves the selection intact.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HomeLibraries {
+    pub selected: BTreeSet<String>,
+    pub show_all: bool,
 }
 
 /// Preferences that outlive a session, shared by every server.
