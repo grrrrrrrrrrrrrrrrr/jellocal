@@ -10,6 +10,8 @@ mod archive;
 mod folder;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(windows)]
+mod registration;
 
 use std::path::{Path, PathBuf};
 
@@ -166,14 +168,16 @@ pub fn sha256(data: &[u8]) -> String {
         .collect()
 }
 
-/// Removes what an earlier update left behind once the app restarted: the files it replaced that
-/// were still in use. Blocking.
+/// Tidies up after an earlier update once the app restarted: removes the files it replaced that
+/// were still in use, and records the version now running in the installer's entry in Windows'
+/// installed apps. Blocking.
 #[cfg(windows)]
 pub fn clean_up(install: &Install) {
     if let Install::Binary { exe } = install
         && let Some(dir) = exe.parent()
     {
         folder::clean_up(dir);
+        registration::refresh(dir, &super::current().to_string());
     }
 }
 

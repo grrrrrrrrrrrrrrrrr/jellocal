@@ -1907,6 +1907,7 @@ dependencies = [
  "ureq",
  "urlencoding",
  "uuid",
+ "windows-registry",
  "zip",
 ]
 

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Archives the release binary for one Linux or Windows target into dist/; for Linux, also builds
-# .deb and .rpm packages (with nfpm, from mise).
+# Archives the release binary for one Linux or Windows target into dist/. For Windows, also builds
+# the installer (with NSIS's makensis); for Linux, the .deb and .rpm packages (with nfpm, from mise).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -48,6 +48,12 @@ case "$target" in
     mv "$staging.files" "$staging/jellocal-files.txt"
     python -m zipfile -c "dist/$name.zip" "$staging"
     echo "Ready: dist/$name.zip"
+    # The installer holds the same files (assets/windows/installer.nsi). Its version resource
+    # takes four numbers, so a nightly's suffix is left off there.
+    numeric="${version%%-*}"
+    makensis -V2 -WX -DVERSION="$version" -DVI_VERSION="$numeric.0" -DSOURCE="$staging" \
+      -DOUTFILE="$PWD/dist/$name-setup.exe" assets/windows/installer.nsi
+    echo "Ready: dist/$name-setup.exe"
     ;;
   *)
     cp "target/$target/release/jellocal" "$staging/"

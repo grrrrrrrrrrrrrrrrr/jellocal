@@ -20,6 +20,15 @@ GStreamer's plugins come from the system's packages (see [Platform notes](#platf
 brew install mattsverse/tap/jellocal
 ```
 
+On Windows (x86_64), run the installer, `jellocal-<version>-x86_64-pc-windows-msvc-setup.exe`,
+from the [latest release](https://github.com/mattsverse/jellocal/releases/latest). It installs
+for your user only, into `%LOCALAPPDATA%\Programs\Jellocal`, without administrator rights, and adds
+Jellocal to the Start menu and to Settings → Apps, where it's uninstalled. `/S` installs
+silently. The app then updates itself. Uninstalling keeps your downloads, settings and sign-ins.
+The installer isn't code-signed yet, so SmartScreen may warn before it runs (*More info* → *Run
+anyway*). Releases up to 0.6.0 have no installer: unzip
+`jellocal-<version>-x86_64-pc-windows-msvc.zip` and run `jellocal.exe` inside.
+
 Otherwise, download the `.dmg`, the `.deb`/`.rpm` or an archive from the
 [latest release](https://github.com/mattsverse/jellocal/releases/latest).
 
@@ -70,7 +79,7 @@ GSTREAMER_ROOT=~/gstreamer mise run bundle   # macOS: dist/Jellocal.app
 ```
 
 On Windows, `GSTREAMER_ROOT=C:/gstreamer bash scripts/package.sh x86_64-pc-windows-msvc` builds
-the release archive. A plain `cargo run` plays through an installed GStreamer instead:
+the release archive and installer (with NSIS's `makensis` on PATH). A plain `cargo run` plays through an installed GStreamer instead:
 `brew install gstreamer libass` on macOS; on Windows, the one `gstreamer.py fetch` installs (or the MSVC
 installer's *Complete* install), with the build and the app pointed at it as CI does, in Git Bash:
 
@@ -200,7 +209,7 @@ Releases follow [Postden](https://github.com/mattsverse/postden)'s scheme, with 
 ```sh
 mise run bundle -- --universal   # dist/Jellocal.app for Apple silicon and Intel (ad hoc signed)
 mise run package -- x86_64-unknown-linux-gnu   # dist/jellocal-<v>-<target>.tar.gz, and on Linux .deb/.rpm
-mise run icons                   # re-render assets/icons/icon.svg into the .icns and Linux PNGs
+mise run icons                   # re-render assets/icons/icon.svg into the .icns, Linux PNGs and .ico
 ```
 
 The macOS bundle and the Windows archive need `GSTREAMER_ROOT` set to the GStreamer they carry
@@ -219,8 +228,9 @@ Published builds only reuse artifacts from successful scheduled nightlies and re
 pushes on `main`. Dry runs use manual Release runs on the selected branch. The dependency
 archives exclude the app and packaged files and stay separate from the published assets.
 
-CI cross-compiles the Windows executable on Linux with `cargo-xwin`. To reproduce the ZIP, install
-the system packages and the pinned version of `innex` from the Windows build step in
+CI cross-compiles the Windows executable on Linux with `cargo-xwin`. To reproduce the ZIP and the
+installer, install the system packages (`nsis` among them) and the pinned version of `innex` from
+the Windows build step in
 [release.yml](.github/workflows/release.yml). Run these commands with mise active and `innex` on
 your PATH. The build downloads Microsoft's SDK and CRT under the
 [Microsoft license linked by cargo-xwin](https://github.com/rust-cross/cargo-xwin#cargo-xwin).
@@ -240,6 +250,13 @@ The build links against the MSVC libraries from the same GStreamer installer as 
 runner unpacks the finished ZIP and checks the formats with only the packaged DLLs and plugins
 available. A failed check blocks publication.
 
+The installer ([assets/windows/installer.nsi](assets/windows/installer.nsi)) is built with NSIS
+from the same files as the ZIP. It installs per user, so the app can still write to its folder and
+update itself. Like an update, upgrading or uninstalling removes only the files the installed
+release listed in `jellocal-files.txt`, so nothing else in the chosen folder is touched. The same
+Windows runner installs it over a folder an older release filled, checks the formats from the
+installed copy and what it registered, then uninstalls it and checks what's left.
+
 The Info.plist comes from `assets/macos/Info.plist`. It lets media and local-network requests
 through App Transport Security, since Jellyfin servers are often plain `http://` on the LAN.
 CI signs, notarizes and staples the app and its `.dmg` with `scripts/sign-macos.sh`. Linux
@@ -252,8 +269,9 @@ tag empty. This builds the selected commit and runs the native package checks. T
 include an ad hoc signed macOS ZIP. The run skips Developer ID signing, notarization, DMG
 creation, publishing and Homebrew updates.
 
-**Retry an older draft.** For an unpublished tag that predates Windows cross-compilation, rerun
-the failed jobs in the original release run so the workflow matches the tagged build scripts.
+**Retry an older draft.** For an unpublished tag that predates Windows cross-compilation or the
+Windows installer, rerun the failed jobs in the original release run so the workflow matches the
+tagged build scripts.
 If the run has expired, use `gh workflow run release.yml --ref "$tag" -f tag="$tag"` with the
 existing tag. This runs the workflow from that tag and publishes the release on success.
 
@@ -279,7 +297,8 @@ the next release; going back to Stable from a nightly waits for that release rat
 back. The download is checked against the release's `SHA256SUMS`; on macOS the new app must
 also pass `codesign --verify`, Gatekeeper (notarized) and come from the same Developer ID team
 as the running one, then it replaces the `.app` and restarts. Linux and Windows archives replace
-the binary. The Homebrew cask's app updates itself the same way (the cask says `auto_updates`); a
+the binary. A Windows copy from the installer updates the same way; on its next start it records
+the new version in its Settings → Apps entry. The Homebrew cask's app updates itself the same way (the cask says `auto_updates`); a
 Homebrew formula install (Linux) is left to `brew upgrade`, a `.deb`/`.rpm` install to the package
 manager, and builds from source never update.
 
