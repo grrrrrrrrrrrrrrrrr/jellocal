@@ -17,8 +17,8 @@ use crate::nav::Nav;
 use crate::player::{MediaPlayer, Source, Speed, Status};
 use crate::queue;
 use crate::store::{
-    self, DownloadIndex, DownloadKey, DownloadRecord, Paths, PendingDownload, Session, Settings,
-    Store,
+    self, DownloadIndex, DownloadKey, DownloadRecord, HomeLibraries, Paths, PendingDownload,
+    Session, Settings, Store,
 };
 use crate::subtitles::{self, Cues, Preference};
 use crate::sync;
@@ -66,8 +66,8 @@ pub enum Loadable<T> {
     Failed(String),
 }
 
-/// Which list is open over its button.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Which menu is open.
+#[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
     StreamQuality,
     DownloadQuality,
@@ -77,6 +77,11 @@ pub enum Menu {
     DownloadAudio,
     /// The header's server switcher.
     Servers,
+    /// A library card's context menu on Home.
+    Library {
+        id: String,
+        point: rune::PointerPress,
+    },
     /// The player's chapters.
     Chapters,
     /// How a library is sorted.
@@ -389,7 +394,7 @@ pub struct App {
     /// Playback volume, 0 to 1, kept from one item to the next.
     pub volume: f32,
     pub updater: Updater,
-    /// The list open over the player's options button, or a download's quality or audio button.
+    /// The menu open over the page or player.
     pub menu: Option<Menu>,
     /// Audio tracks picked beside a Download button, by item id, before it's pressed.
     pub download_audio: HashMap<String, i32>,
@@ -747,7 +752,7 @@ impl App {
         // The options menu opens with every list closed.
         self.player_section = None;
         self.filter_section = None;
-        self.menu = if self.menu == Some(menu) {
+        self.menu = if self.menu.as_ref() == Some(&menu) {
             None
         } else {
             Some(menu)
@@ -1142,6 +1147,57 @@ impl App {
         }
     }
 
+    /// The current account's selection, if it has customised Home.
+    pub fn home_libraries(&self) -> Option<&HomeLibraries> {
+        let session = self.session.as_ref()?;
+        self.settings
+            .home_libraries
+            .get(&session.server_id)?
+            .get(&session.user_id)
+    }
+
+    /// Start with the libraries currently on offer. Once customised, only the chosen ids
+    /// show, even if the server adds libraries or changes their order.
+    fn change_home_libraries(&mut self, change: impl FnOnce(&mut HomeLibraries, &[BaseItem])) {
+        let (Some(session), Loadable::Ready(libraries)) = (&self.session, &self.libraries) else {
+            return;
+        };
+        let home = self
+            .settings
+            .home_libraries
+            .entry(session.server_id.clone())
+            .or_default()
+            .entry(session.user_id.clone())
+            .or_insert_with(|| HomeLibraries {
+                selected: libraries.iter().map(|l| l.id.clone()).collect(),
+                show_all: false,
+            });
+        change(home, libraries);
+        self.save_settings();
+    }
+
+    pub fn toggle_all_libraries(&mut self) {
+        self.change_home_libraries(|home, _| home.show_all = !home.show_all);
+    }
+
+    pub fn set_library_visible(&mut self, id: &str, visible: bool) {
+        self.menu = None;
+        self.change_home_libraries(|home, libraries| {
+            if visible {
+                home.selected.insert(id.to_owned());
+                // Restoring the last hidden card removes the switch. Leave the selection
+                // active so a library added later still needs to be chosen.
+                if libraries.iter().all(|l| home.selected.contains(&l.id)) {
+                    home.show_all = false;
+                }
+            } else {
+                home.selected.remove(id);
+                // Hiding a card takes effect even while showing all libraries.
+                home.show_all = false;
+            }
+        });
+    }
+
     /// (Re)loads the libraries; also the "retry" when offline.
     pub fn refresh(&mut self) {
         let Some(client) = self.client.clone() else {
@@ -1218,6 +1274,9 @@ impl App {
         match e {
             ApiError::Unauthorized => self.drop_session(e.to_string()),
             ApiError::Unreachable(why) => {
+                if matches!(self.menu, Some(Menu::Library { .. })) {
+                    self.menu = None;
+                }
                 self.connection = Connection::Offline(why);
                 self.libraries = Loadable::Failed("Offline".into());
             }
@@ -1470,6 +1529,7 @@ impl App {
         }
         self.session_gen.fetch_add(1, Ordering::Relaxed);
         self.session = None;
+        self.menu = None;
         self.client = None;
         self.connection = Connection::Checking;
         self.libraries = Loadable::Loading;
@@ -1523,6 +1583,7 @@ impl App {
     }
 
     pub fn open_search(&mut self, tx: &mut Tx) {
+        self.menu = None;
         if self.page() != &Page::Search {
             self.nav.push(Page::Search);
         }

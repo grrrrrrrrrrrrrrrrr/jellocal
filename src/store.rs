@@ -12,7 +12,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use rusqlite_migration::{M, Migrations};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -581,9 +581,19 @@ fn enum_col<T: DeserializeOwned>(r: &Row<'_>, idx: usize) -> rusqlite::Result<T>
     })
 }
 
-/// Preferences that outlive a session, shared by every server.
+/// A custom Home selection. Showing all libraries leaves the selection intact.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HomeLibraries {
+    pub selected: BTreeSet<String>,
+    pub show_all: bool,
+}
+
+/// Preferences that outlive a session.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Settings {
+    /// By server id, then user id. Until the first hide, Home shows every library.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub home_libraries: BTreeMap<String, BTreeMap<String, HomeLibraries>>,
     /// The update channel picked in Settings; the build's own channel until one is picked.
     #[serde(default)]
     pub update_channel: Option<crate::updates::Track>,
@@ -627,6 +637,7 @@ const fn on() -> bool {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            home_libraries: BTreeMap::new(),
             update_channel: None,
             stream_quality: crate::jellyfin::Quality::default(),
             download_quality: crate::jellyfin::Quality::default(),

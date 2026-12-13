@@ -125,6 +125,17 @@ with the time it was watched (so Jellyfin shows when it happened, not when it sy
 server one, watched further on another device, becomes the download's resume point. Finishing it
 marks it played.
 
+### Choosing libraries on Home
+
+Right-click a library on Home and choose **Hide from Home**. Turn on **Show all** beside
+Libraries to see every library without losing your selection. To keep a hidden library on
+Home, right-click it and choose **Show on Home**. Turn **Show all** off to return to your
+selection.
+
+Jellocal remembers the selection on this device for each account and server. Once you
+customise Home, new libraries appear under **Show all** until you add them. Hiding a library
+only changes the Libraries section. Search, Continue watching and downloads still work as usual.
+
 ### Sorting and filtering
 
 A library's Sort menu orders it by name, date added, release date, year, community or critic
