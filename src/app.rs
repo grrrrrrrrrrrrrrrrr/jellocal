@@ -1163,11 +1163,6 @@ impl App {
                 show_all: false,
             });
             change(&mut home);
-            // Once the last hidden card is restored, the switch disappears. Keep new
-            // libraries opt-in even if the switch was on in another instance.
-            if libraries.iter().all(|l| home.selected.contains(&l.id)) {
-                home.show_all = false;
-            }
             home
         });
         match saved {

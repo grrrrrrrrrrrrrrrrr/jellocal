@@ -1247,7 +1247,8 @@ fn home_libraries(s: &App, libraries: &[BaseItem], t: &Theme, dark: bool, scale:
     let hidden = |library: &BaseItem| home.is_some_and(|h| !h.selected.contains(&library.id));
     let show_all = home.is_some_and(|h| h.show_all);
     let mut heading = row().w_full().items_center().child(section("Libraries", t));
-    if libraries.iter().any(hidden) {
+    // The choice also applies to libraries the server adds after this page loads.
+    if home.is_some() && !libraries.is_empty() {
         heading = heading.child(spacer()).child(
             Switch::new(show_all)
                 .label("Show all")
