@@ -33,5 +33,5 @@ description = "Build the release archive (and on Linux, .deb/.rpm) for a target 
 run = "bash scripts/package.sh"
 
 [tasks.icons]
-description = "Render assets/icons/icon.svg into the macOS .icns and Linux PNGs"
+description = "Render assets/icons/icon.svg into the macOS .icns, Linux PNGs and Windows .ico"
 run = "bash scripts/icons.sh"

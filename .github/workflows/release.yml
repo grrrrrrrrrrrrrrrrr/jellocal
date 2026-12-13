@@ -138,6 +138,7 @@ jobs:
           dirname "$(rustup which cargo)" >> "$GITHUB_PATH"
       - name: Set up Windows cross-compilation and fetch MSVC GStreamer
         if: matrix.target == 'x86_64-pc-windows-msvc'
+        # nsis builds the installer (assets/windows/installer.nsi).
         # innex v0.7.6 extracts Inno Setup 6.7. Skip its release LTO on this disposable runner.
         env:
           XWIN_CACHE_DIR: ${{ runner.temp }}/msvc
@@ -152,7 +153,7 @@ jobs:
           RAYON_NUM_THREADS=16 cargo xwin cache xwin &
           sdk=$!
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang libclang-dev llvm lld pkg-config cmake ninja-build nasm
+          sudo apt-get install -y --no-install-recommends clang libclang-dev llvm lld pkg-config cmake ninja-build nasm nsis
           cargo install --locked --git https://github.com/russellbanks/inno \
             --rev 28093a681b94c74d24eb3ca9ca5b420a75f2b74c innex --root "$RUNNER_TEMP/tools"
           export PATH="$RUNNER_TEMP/tools/bin:$PATH"
@@ -203,7 +204,7 @@ jobs:
           # A failed restore must leave Cargo with a clean build directory.
           zstd -dc "$RUNNER_TEMP/deps/target.tar.zst" | tar -xf - -C "$RUNNER_TEMP/deps"
           mv "$RUNNER_TEMP/deps/target" target
-      # For Linux targets this also builds the .deb and .rpm packages.
+      # This also builds the installer for Windows, and the .deb and .rpm packages for Linux.
       - name: Build and package
         env:
           VERSION: ${{ needs.metadata.outputs.version }}
@@ -242,7 +243,8 @@ jobs:
           compression-level: 0
           retention-days: 14
 
-  # Test the actual release ZIP on a fresh Windows runner with no GStreamer installation.
+  # Test the actual release ZIP and installer on a fresh Windows runner with no GStreamer
+  # installation.
   windows-check:
     needs: [metadata, build]
     runs-on: windows-2025
@@ -268,6 +270,49 @@ jobs:
           name="jellocal-$VERSION-x86_64-pc-windows-msvc"
           python -m zipfile -e "dist/$name.zip" unpacked
           python scripts/gstreamer.py check --exe "unpacked/$name/jellocal.exe"
+      # Installs over a folder an older release filled, checks the result and what it registered,
+      # then uninstalls. pwsh, so Git Bash doesn't take NSIS's /S switch for a path.
+      - name: Check the installer
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.metadata.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Fail($message) { Write-Output "::error::$message"; exit 1 }
+          $dir = "$env:LOCALAPPDATA\Programs\Jellocal"
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jellocal'
+          $shortcut = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Jellocal.lnk"
+          # A file the "older release" listed and this one doesn't, and files it never listed: a
+          # README of the folder's own, and one a wildcard in the list must not reach.
+          New-Item -ItemType Directory -Force "$dir\lib\gstreamer-1.0" | Out-Null
+          Set-Content "$dir\lib\gstreamer-1.0\gstdropped.dll" 'old'
+          Set-Content "$dir\keep.txt" 'not the release''s'
+          Set-Content "$dir\README.md" 'not the release''s'
+          Set-Content "$dir\jellocal-files.txt" "lib/gstreamer-1.0/gstdropped.dll`n*.txt"
+          $kept = 'README.md', 'keep.txt'
+
+          $setup = Start-Process "dist\jellocal-$env:VERSION-x86_64-pc-windows-msvc-setup.exe" `
+            -ArgumentList '/S' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { Fail "The installer exited with $($setup.ExitCode)." }
+          if (Test-Path "$dir\lib\gstreamer-1.0\gstdropped.dll") { Fail 'The dropped plugin is still there.' }
+          foreach ($file in $kept) {
+            if ((Get-Content "$dir\$file") -ne 'not the release''s') { Fail "The installer replaced or removed $file." }
+          }
+          if (-not (Test-Path $shortcut)) { Fail 'No Start menu shortcut.' }
+          $entry = Get-ItemProperty $key
+          if ($entry.DisplayVersion -ne $env:VERSION) { Fail "Registered as $($entry.DisplayVersion)." }
+          if ($entry.InstallLocation -ne $dir) { Fail "Registered at $($entry.InstallLocation)." }
+          python scripts/gstreamer.py check --exe "$dir\jellocal.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # The uninstaller copies itself elsewhere and returns at once, so wait for it to finish.
+          Start-Process "$dir\Uninstall Jellocal.exe" -ArgumentList '/S' -Wait
+          $deadline = (Get-Date).AddMinutes(2)
+          while ((Test-Path $key) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
+          if (Test-Path $key) { Fail 'The uninstaller left its entry.' }
+          if (Test-Path $shortcut) { Fail 'The uninstaller left the shortcut.' }
+          $left = Get-ChildItem -Recurse -File $dir | ForEach-Object { $_.FullName.Substring($dir.Length + 1) } | Sort-Object
+          if ("$left" -ne "$($kept | Sort-Object)") { Fail "Left after uninstalling: $left" }
 
   macos-build:
     needs: metadata
@@ -398,9 +443,9 @@ jobs:
           cd dist
           shopt -s nullglob
           assets=(Jellocal-* jellocal-* jellocal_*)
-          # 2 macOS artifacts (.zip, .dmg), one archive per Linux (2) and Windows (1) target, and a
-          # .deb and .rpm per Linux target.
-          [[ "${#assets[@]}" == 9 ]] || { echo "Expected 9 assets, got: ${assets[*]}" >&2; exit 1; }
+          # 2 macOS artifacts (.zip, .dmg), one archive per Linux (2) and Windows (1) target, a
+          # .deb and .rpm per Linux target, and the Windows installer.
+          [[ "${#assets[@]}" == 10 ]] || { echo "Expected 10 assets, got: ${assets[*]}" >&2; exit 1; }
           sha256sum "${assets[@]}" > SHA256SUMS
           cat SHA256SUMS
           # Nightlies are pre-releases, never the latest, noting everything since the last release.
