@@ -23,6 +23,7 @@ const CREDENTIAL_SERVICE: &str = "jellocal";
 const MIGRATION_LIST: &[M<'static>] = &[
     M::up(include_str!("../migrations/0001_init.sql")),
     M::up(include_str!("../migrations/0002_library_views.sql")),
+    M::up(include_str!("../migrations/0003_home_libraries.sql")),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_LIST);
 
@@ -234,6 +235,34 @@ impl Store {
         self.conn.execute(
             "UPDATE app_state SET settings = ?1 WHERE id = 1",
             [to_json(settings)?],
+        )?;
+        Ok(())
+    }
+
+    /// The account's Home selection. Until the first hide all libraries are shown.
+    pub fn home_libraries(&self, session: &Session) -> Option<HomeLibraries> {
+        self.conn
+            .query_row(
+                "SELECT selection FROM home_libraries WHERE server_id = ?1 AND user_id = ?2",
+                params![session.server_id, session.user_id],
+                |r| json_col(r, 0),
+            )
+            .optional()
+            .unwrap_or_else(|e| {
+                eprintln!("jellocal: couldn't read the Home selection: {e}");
+                None
+            })
+    }
+
+    pub fn save_home_libraries(
+        &self,
+        session: &Session,
+        home: &HomeLibraries,
+    ) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO home_libraries (server_id, user_id, selection)
+             VALUES (?1, ?2, ?3)",
+            params![session.server_id, session.user_id, to_json(home)?],
         )?;
         Ok(())
     }
@@ -588,12 +617,9 @@ pub struct HomeLibraries {
     pub show_all: bool,
 }
 
-/// Preferences that outlive a session.
+/// Preferences that outlive a session, shared by every server.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Settings {
-    /// By server id, then user id. Until the first hide, Home shows every library.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub home_libraries: BTreeMap<String, BTreeMap<String, HomeLibraries>>,
     /// The update channel picked in Settings; the build's own channel until one is picked.
     #[serde(default)]
     pub update_channel: Option<crate::updates::Track>,
@@ -637,7 +663,6 @@ const fn on() -> bool {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            home_libraries: BTreeMap::new(),
             update_channel: None,
             stream_quality: crate::jellyfin::Quality::default(),
             download_quality: crate::jellyfin::Quality::default(),

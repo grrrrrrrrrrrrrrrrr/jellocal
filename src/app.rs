@@ -347,6 +347,8 @@ pub struct App {
 
     pub nav: Nav,
     pub libraries: Loadable<Vec<BaseItem>>,
+    /// The current account's selection, if it has customised Home.
+    pub home_libraries: Option<HomeLibraries>,
     /// What's started and not finished on the server in use, for Home's "Continue watching".
     /// Offline, Home takes it from the downloads instead (see [`App::continue_watching`]).
     pub resume: Loadable<Vec<BaseItem>>,
@@ -480,6 +482,7 @@ impl App {
             },
             nav: Nav::new(Page::Home),
             libraries: Loadable::Loading,
+            home_libraries: session.as_ref().and_then(|s| store.home_libraries(s)),
             resume: Loadable::Loading,
             resume_asked: 0,
             folders: Folders::default(),
@@ -1075,6 +1078,7 @@ impl App {
         if !keep_add_server {
             self.server_input = TextEdit::new(session.server_url.clone());
         }
+        self.home_libraries = self.store.home_libraries(&session);
         self.session = Some(session);
         self.reload_sessions();
         self.adding_server = keep_add_server;
@@ -1147,33 +1151,21 @@ impl App {
         }
     }
 
-    /// The current account's selection, if it has customised Home.
-    pub fn home_libraries(&self) -> Option<&HomeLibraries> {
-        let session = self.session.as_ref()?;
-        self.settings
-            .home_libraries
-            .get(&session.server_id)?
-            .get(&session.user_id)
-    }
-
     /// Start with the libraries currently on offer. Once customised, only the chosen ids
     /// show, even if the server adds libraries or changes their order.
     fn change_home_libraries(&mut self, change: impl FnOnce(&mut HomeLibraries, &[BaseItem])) {
         let (Some(session), Loadable::Ready(libraries)) = (&self.session, &self.libraries) else {
             return;
         };
-        let home = self
-            .settings
-            .home_libraries
-            .entry(session.server_id.clone())
-            .or_default()
-            .entry(session.user_id.clone())
-            .or_insert_with(|| HomeLibraries {
-                selected: libraries.iter().map(|l| l.id.clone()).collect(),
-                show_all: false,
-            });
+        let home = self.home_libraries.get_or_insert_with(|| HomeLibraries {
+            selected: libraries.iter().map(|l| l.id.clone()).collect(),
+            show_all: false,
+        });
         change(home, libraries);
-        self.save_settings();
+        best_effort(
+            "saving the Home selection",
+            self.store.save_home_libraries(session, home),
+        );
     }
 
     pub fn toggle_all_libraries(&mut self) {
@@ -1529,6 +1521,7 @@ impl App {
         }
         self.session_gen.fetch_add(1, Ordering::Relaxed);
         self.session = None;
+        self.home_libraries = None;
         self.menu = None;
         self.client = None;
         self.connection = Connection::Checking;

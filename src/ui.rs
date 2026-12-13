@@ -1243,7 +1243,7 @@ fn home(s: &App, t: &Theme, dark: bool, scale: f32) -> El {
 
 /// The switch reveals hidden cards in their original places so they can be opened or restored.
 fn home_libraries(s: &App, libraries: &[BaseItem], t: &Theme, dark: bool, scale: f32) -> El {
-    let home = s.home_libraries();
+    let home = s.home_libraries.as_ref();
     let hidden = |library: &BaseItem| home.is_some_and(|h| !h.selected.contains(&library.id));
     let show_all = home.is_some_and(|h| h.show_all);
     let mut heading = row().w_full().items_center().child(section("Libraries", t));
@@ -3736,10 +3736,18 @@ fn landing(s: &App) -> nav::Landing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::{Paths, Session};
+    use crate::store::{Paths, Session, Store};
     use rune::Runtime;
 
     fn home_with(paths: Paths, ids: &[&str]) -> Runtime<App> {
+        Store::open(&paths)
+            .unwrap()
+            .save_session(&Session {
+                server_id: "server".into(),
+                user_id: "alice".into(),
+                ..Session::default()
+            })
+            .unwrap();
         let size = (1100.0, 720.0);
         let app = rune::App::new(rune::AppSpec {
             on_key: Some(on_key),
@@ -3750,11 +3758,6 @@ mod tests {
             .init(move || App::new(paths, handle))
             .headless_runtime(size, rune::Env::default());
         rt.state.connection = Connection::Online;
-        rt.state.session = Some(Session {
-            server_id: "server".into(),
-            user_id: "alice".into(),
-            ..Session::default()
-        });
         rt.state.libraries = Loadable::Ready(
             ids.iter()
                 .map(|&id| BaseItem {
@@ -3823,7 +3826,11 @@ mod tests {
             root: dir.path().to_owned(),
         };
         let mut rt = home_with(paths.clone(), &["movies", "shows"]);
+        let mut other = home_with(paths.clone(), &["movies", "shows"]);
         visibility(&mut rt, "card/server_shows", "Hide from Home");
+        // A second instance still has its original settings when it saves a playback change.
+        other.state.set_autoplay(false);
+        drop(other);
         drop(rt);
         let mut rt = home_with(paths, &["shows", "music", "movies"]);
         assert!(
@@ -3841,16 +3848,16 @@ mod tests {
             matches!(rt.state.page(), Page::Folder(item) if item.id == "shows"),
             "a revealed library can still be opened"
         );
-        rt.state.session.as_mut().unwrap().user_id = "bob".into();
+        let mut session = rt.state.session.clone().unwrap();
+        session.user_id = "bob".into();
         assert!(
-            rt.state.home_libraries().is_none(),
+            rt.state.store.home_libraries(&session).is_none(),
             "another user's own Home"
         );
-        let session = rt.state.session.as_mut().unwrap();
         session.user_id = "alice".into();
         session.server_id = "other".into();
         assert!(
-            rt.state.home_libraries().is_none(),
+            rt.state.store.home_libraries(&session).is_none(),
             "another server's own Home"
         );
     }

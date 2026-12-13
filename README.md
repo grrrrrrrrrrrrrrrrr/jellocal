@@ -127,10 +127,12 @@ marks it played.
 
 ### Choosing libraries on Home
 
-Right-click a library on Home and choose **Hide from Home**. Turn on **Show all** beside
-Libraries to see every library without losing your selection. To keep a hidden library on
-Home, right-click it and choose **Show on Home**. Turn **Show all** off to return to your
-selection.
+Right-click a library on Home and choose **Hide from Home**. You can also focus the card
+and press the Menu key, Shift+F10, or X on a controller to open the same menu.
+
+Turn on **Show all** beside Libraries to see every library without losing your selection.
+To keep a hidden library on Home, choose **Show on Home** from its menu. Turn **Show all**
+off to return to your selection.
 
 Jellocal remembers the selection on this device for each account and server. Once you
 customise Home, new libraries appear under **Show all** until you add them. Hiding a library
