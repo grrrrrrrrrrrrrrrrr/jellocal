@@ -285,11 +285,23 @@ published, `.github/workflows/homebrew.yml` points `Casks/jellocal.rb` (the univ
 `scripts/release.py cask` and `scripts/release.py formula` from the published `SHA256SUMS`. To
 redo only the tap update, run the Publish Homebrew formula and cask workflow with the tag.
 
-**Nightly.** `.github/workflows/nightly.yml` tags `main` as `v<next patch>-nightly.<commit time>`
-when it has changed since the last nightly and release, builds it the same way as a
-pre-release, and keeps only the newest two nightlies. Changes to the website alone (`website/`
-and its workflows) don't count, and release-please leaves them out of releases and the
-changelog too (`exclude-paths` in `release-please-config.json`).
+**Nightly.** `.github/workflows/nightly.yml` checks `main` every 30 minutes. It publishes a
+pre-release when the app has changed and at least six hours have passed since the last
+nightly was published. Website-only changes still skip the build. Set the repository
+variable `PAUSE_NIGHTLY` to `true` to pause automatic builds. Running Nightly manually on
+`main` bypasses the pause and the six-hour wait.
+
+Tags keep the form `v<next patch>-nightly.<commit time>`. Each nightly lists changes since
+the previous published nightly, starting from the stable tag for the first build after a
+release. The newest 24 nightlies are kept. The updater combines their notes for skipped
+builds and uses the stable changelog once it covers those builds.
+
+**Release highlights.** With `OPENAI_API_KEY` configured, the publish job sends the draft's
+change descriptions to the OpenAI Responses API (`gpt-6.1-terra`, storage disabled). For both
+tracks, `scripts/release_notes.py` selects up to five user-facing highlights. The update dialog
+links to the full changelog, which GitHub displays below the highlights in a collapsible section.
+If the key is missing, the request fails or the summary is unusable, the release keeps its
+original notes. This step leaves `CHANGELOG.md` untouched.
 
 **Updates.** Release builds check GitHub's releases every six hours and on demand (Settings →
 Updates), on the **Stable** or **Nightly** track. Nightly also offers the nightlies leading up to
@@ -304,8 +316,10 @@ manager, and builds from source never update.
 
 ### One-time repository setup
 
-Repository secrets, the same as Postden's:
+Repository secrets
 
+- `OPENAI_API_KEY` (optional) enables release highlights. Use a project key with permission
+  to create Responses. Only the summary step receives the key.
 - `RELEASE_PLEASE_TOKEN`: a token that can open PRs and create releases (a fine-grained PAT
   with contents and pull-request write access). Unlike the default token, its PRs and releases
   trigger the other workflows.

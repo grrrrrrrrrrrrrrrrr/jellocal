@@ -21,6 +21,8 @@ on:
         required: true
       RELEASE_PLEASE_TOKEN:
         required: true
+      OPENAI_API_KEY:
+        required: false
       HOMEBREW_TAP_TOKEN:
         required: true
   workflow_dispatch:
@@ -85,7 +87,7 @@ jobs:
           fi
           version="$(python3 scripts/release.py version --tag "$RELEASE_TAG")"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          # A nightly is a pre-release of the next patch; its notes start at the release before it.
+          # A nightly is a pre-release of the next patch.
           [[ "$version" == *-nightly.* ]] && nightly=true || nightly=false
           echo "nightly=$nightly" >> "$GITHUB_OUTPUT"
           echo "stable_tag=v$(python3 scripts/release.py version)" >> "$GITHUB_OUTPUT"
@@ -426,19 +428,28 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Use the workflow's helper even when retrying a tag from before incremental notes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Check nightly order and generate notes since the previous build
+        if: needs.metadata.outputs.nightly == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STABLE_TAG: ${{ needs.metadata.outputs.stable_tag }}
+        run: python3 scripts/nightly.py notes > nightly.md
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: release-*
           path: dist
           merge-multiple: true
-      - name: Publish immutable release assets
+      - name: Prepare the draft and upload release assets
         env:
-          # The custom token lets `release: published` trigger downstream workflows.
           GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           VERSION: ${{ needs.metadata.outputs.version }}
           RELEASE_STATE: ${{ needs.metadata.outputs.state }}
           NIGHTLY: ${{ needs.metadata.outputs.nightly }}
-          STABLE_TAG: ${{ needs.metadata.outputs.stable_tag }}
         run: |
           [[ -n "$GH_TOKEN" ]] || { echo 'Set the RELEASE_PLEASE_TOKEN repository secret.' >&2; exit 1; }
           cd dist
@@ -449,25 +460,48 @@ jobs:
           [[ "${#assets[@]}" == 10 ]] || { echo "Expected 10 assets, got: ${assets[*]}" >&2; exit 1; }
           sha256sum "${assets[@]}" > SHA256SUMS
           cat SHA256SUMS
-          # Nightlies are pre-releases, never the latest, noting everything since the last release.
+          # Refresh the notes on a draft retry too. Another nightly may have shipped since.
           if [[ "$NIGHTLY" == true ]]; then
-            kind=(--prerelease --notes-start-tag "$STABLE_TAG")
-            latest=false
+            kind=(--prerelease --notes-file ../nightly.md)
           else
-            kind=()
-            # Let GitHub choose the highest stable version if an older release is retried.
-            latest=legacy
+            kind=(--generate-notes)
           fi
           if [[ "$RELEASE_STATE" == missing ]]; then
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-              --verify-tag --draft --title "Jellocal $VERSION" --generate-notes "${kind[@]}"
+              --verify-tag --draft --title "Jellocal $VERSION" "${kind[@]}"
           fi
           # Replacing assets is allowed only while the release is still a draft.
           [[ "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" == true ]]
+          if [[ "$NIGHTLY" == true && "$RELEASE_STATE" == draft ]]; then
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file ../nightly.md
+          fi
           gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber "${assets[@]}" SHA256SUMS
-          release_id="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)"
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json databaseId,body > "$RUNNER_TEMP/draft.json"
+      - name: Summarize the draft for the update dialog
+        id: summary
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          jq -r '.body // ""' "$RUNNER_TEMP/draft.json" | python3 scripts/release_notes.py > "$RUNNER_TEMP/summary.md"
+      - name: Publish immutable release assets
+        env:
+          # The custom token lets `release: published` trigger downstream workflows.
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          NIGHTLY: ${{ needs.metadata.outputs.nightly }}
+          SUMMARY: ${{ steps.summary.outcome }}
+        run: |
+          # Keep the draft's notes unless a complete summary is ready.
+          fields=(--field draft=false --field "prerelease=$NIGHTLY")
+          if [[ "$SUMMARY" == success && -s "$RUNNER_TEMP/summary.md" ]]; then
+            fields+=(--field "body=@$RUNNER_TEMP/summary.md")
+          fi
+          # Let GitHub choose the highest stable version if an older release is retried.
+          [[ "$NIGHTLY" == true ]] && latest=false || latest=legacy
+          release_id="$(jq -er .databaseId "$RUNNER_TEMP/draft.json")"
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
-            --field draft=false --field "prerelease=$NIGHTLY" --raw-field "make_latest=$latest" --silent
+            "${fields[@]}" --raw-field "make_latest=$latest" --silent
 
   # Also runs when retrying an already-published release, so a failed tap update can be redone.
   # Homebrew installs releases only, never nightlies.

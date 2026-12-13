@@ -1,12 +1,10 @@
 name: Nightly
 
-# Builds main as a pre-release of the next patch, v<next>-nightly.<commit time>, when main has
-# changed since the last nightly and the last release, not counting the website (a website-only
-# change builds the same app). Only the newest two are kept, so the updater's release listing
-# stays mostly releases.
+# Check main twice an hour. Scheduled builds need app changes and a six-hour gap
+# since the last published nightly. Manual runs bypass the gap and pause.
 on:
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "8,38 * * * *"
   workflow_dispatch:
 
 concurrency:
@@ -26,6 +24,7 @@ defaults:
 
 jobs:
   plan:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.PAUSE_NIGHTLY != 'true')
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
@@ -49,36 +48,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          tag="$(python3 scripts/nightly.py plan)"
+          [[ -n "$tag" ]] || exit 0
           sha="$(git rev-parse HEAD)"
-          # The files that changed between a tag and main, leaving out the website (website/ and
-          # its workflows): a website-only change builds the same app, so it's no new nightly.
-          # A failed API call returns non-zero, which fails the job at the caller's assignment
-          # instead of reading as "nothing changed" (-e doesn't reach into $(...)).
-          app_changes_since() {
-            local files
-            files="$(gh api --paginate "repos/$GITHUB_REPOSITORY/compare/$1...$sha" --jq '.files[].filename')" || return 1
-            grep -v -E '^(website/|\.github/workflows/website-(deploy|preview)\.yml$)' <<<"$files" || true
-          }
-          # The newest published nightly; failed ones stay drafts and are retried.
-          last="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq '.[] | select(.prerelease and (.draft | not) and (.tag_name | test("-nightly\\."))) | .tag_name')"
-          last="${last%%$'\n'*}"
-          if [[ -n "$last" ]]; then
-            changes="$(app_changes_since "$last")"
-            if [[ -z "$changes" ]]; then
-              echo "::notice::main ($sha) has no app changes since $last."
-              exit 0
-            fi
-          fi
-          stable="v$(python3 scripts/release.py version)"
-          changes="$(app_changes_since "$stable")"
-          if [[ -z "$changes" ]]; then
-            echo "::notice::main ($sha) has no app changes since the release $stable."
-            exit 0
-          fi
-          # The commit's time numbers the build, so a retry of the same commit gets the same tag.
-          build="$(TZ=UTC0 git show -s --format=%cd --date=format-local:%Y%m%d%H%M HEAD)"
-          tag="$(python3 scripts/release.py nightly-tag --build "$build")"
           tagged="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
             --jq "map(select(.ref == \"refs/tags/$tag\")) | .[0].object.sha // empty")"
           if [[ -z "$tagged" ]]; then
@@ -106,16 +78,13 @@ jobs:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
       RELEASE_PLEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
 
-  # The newest two published nightlies stay, so an update an app found before the latest came out
-  # still downloads; older ones go, tags and all. Also runs when main is already built, so a
-  # failed or skipped cleanup catches up.
+  # Keep recent nightly notes for skipped builds, leaving room for stable releases
+  # in the 30 releases older clients check. Only prune after a successful build.
   prune:
     needs: [plan, release]
-    if: >-
-      !cancelled() && needs.plan.result == 'success' &&
-      (needs.release.result == 'success' || needs.release.result == 'skipped')
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
@@ -129,12 +98,12 @@ jobs:
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
             --jq '.[] | select(.prerelease and (.tag_name | test("-nightly\\."))) | [.tag_name, .draft] | @tsv' \
             > nightlies.tsv
-          # Newest first by build number; drafts (failed builds) never count among the two kept.
+          # Newest first by build number; drafts (failed builds) never count among the 24 kept.
           jq -rRn --arg building "$BUILDING" '
             [inputs | split("\t") | {tag: .[0], draft: (.[1] == "true")}
               | .n = (.tag | capture("-nightly\\.(?<n>[0-9]+)$").n | tonumber)]
             | sort_by(-.n)
-            | ([.[] | select(.draft | not)][:2] | map(.tag)) as $keep
+            | ([.[] | select(.draft | not)][:24] | map(.tag)) as $keep
             | .[] | select(.tag != $building and (.tag | IN($keep[]) | not)) | .tag
           ' nightlies.tsv | while read -r tag; do
             gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
