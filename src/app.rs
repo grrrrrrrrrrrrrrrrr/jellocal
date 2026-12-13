@@ -1153,35 +1153,38 @@ impl App {
 
     /// Start with the libraries currently on offer. Once customised, only the chosen ids
     /// show, even if the server adds libraries or changes their order.
-    fn change_home_libraries(&mut self, change: impl FnOnce(&mut HomeLibraries, &[BaseItem])) {
+    fn change_home_libraries(&mut self, change: impl FnOnce(&mut HomeLibraries)) {
         let (Some(session), Loadable::Ready(libraries)) = (&self.session, &self.libraries) else {
             return;
         };
-        let home = self.home_libraries.get_or_insert_with(|| HomeLibraries {
-            selected: libraries.iter().map(|l| l.id.clone()).collect(),
-            show_all: false,
+        let saved = self.store.update_home_libraries(session, |current| {
+            let mut home = current.unwrap_or_else(|| HomeLibraries {
+                selected: libraries.iter().map(|l| l.id.clone()).collect(),
+                show_all: false,
+            });
+            change(&mut home);
+            // Once the last hidden card is restored, the switch disappears. Keep new
+            // libraries opt-in even if the switch was on in another instance.
+            if libraries.iter().all(|l| home.selected.contains(&l.id)) {
+                home.show_all = false;
+            }
+            home
         });
-        change(home, libraries);
-        best_effort(
-            "saving the Home selection",
-            self.store.save_home_libraries(session, home),
-        );
+        match saved {
+            Ok(home) => self.home_libraries = Some(home),
+            Err(e) => self.toast = Some(format!("Couldn't save the Home selection: {e}")),
+        }
     }
 
-    pub fn toggle_all_libraries(&mut self) {
-        self.change_home_libraries(|home, _| home.show_all = !home.show_all);
+    pub fn set_show_all_libraries(&mut self, show: bool) {
+        self.change_home_libraries(|home| home.show_all = show);
     }
 
     pub fn set_library_visible(&mut self, id: &str, visible: bool) {
         self.menu = None;
-        self.change_home_libraries(|home, libraries| {
+        self.change_home_libraries(|home| {
             if visible {
                 home.selected.insert(id.to_owned());
-                // Restoring the last hidden card removes the switch. Leave the selection
-                // active so a library added later still needs to be chosen.
-                if libraries.iter().all(|l| home.selected.contains(&l.id)) {
-                    home.show_all = false;
-                }
             } else {
                 home.selected.remove(id);
                 // Hiding a card takes effect even while showing all libraries.

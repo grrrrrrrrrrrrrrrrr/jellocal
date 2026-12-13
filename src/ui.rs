@@ -1251,7 +1251,7 @@ fn home_libraries(s: &App, libraries: &[BaseItem], t: &Theme, dark: bool, scale:
         heading = heading.child(spacer()).child(
             Switch::new(show_all)
                 .label("Show all")
-                .on_toggle(App::toggle_all_libraries)
+                .on_toggle(move |s: &mut App| s.set_show_all_libraries(!show_all))
                 .build(kit(dark))
                 .key("home/show-all"),
         );
@@ -3825,14 +3825,29 @@ mod tests {
         let paths = Paths {
             root: dir.path().to_owned(),
         };
-        let mut rt = home_with(paths.clone(), &["movies", "shows"]);
-        let mut other = home_with(paths.clone(), &["movies", "shows"]);
+        let ids = ["movies", "shows", "books"];
+        let mut rt = home_with(paths.clone(), &ids);
+        let mut other = home_with(paths.clone(), &ids);
         visibility(&mut rt, "card/server_shows", "Hide from Home");
         // A second instance still has its original settings when it saves a playback change.
         other.state.set_autoplay(false);
         drop(other);
+        let mut other = home_with(paths.clone(), &ids);
+        assert!(
+            other.find("card/server_shows").is_none(),
+            "Autoplay kept the selection"
+        );
+        visibility(&mut rt, "card/server_books", "Hide from Home");
+        // Show all in the other instance still knows only about the first hide.
+        other.click_by_role("switch", "Show all");
+        other.click_by_role("switch", "Show all");
+        drop(other);
         drop(rt);
-        let mut rt = home_with(paths, &["shows", "music", "movies"]);
+        let mut rt = home_with(paths, &["shows", "music", "movies", "books"]);
+        assert!(
+            rt.find("card/server_books").is_none(),
+            "Show all kept the second hide"
+        );
         assert!(
             rt.find("card/server_movies").is_some(),
             "selection survives restart and reorder"

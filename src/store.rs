@@ -241,30 +241,41 @@ impl Store {
 
     /// The account's Home selection. Until the first hide all libraries are shown.
     pub fn home_libraries(&self, session: &Session) -> Option<HomeLibraries> {
-        self.conn
-            .query_row(
-                "SELECT selection FROM home_libraries WHERE server_id = ?1 AND user_id = ?2",
-                params![session.server_id, session.user_id],
-                |r| json_col(r, 0),
-            )
-            .optional()
-            .unwrap_or_else(|e| {
-                eprintln!("jellocal: couldn't read the Home selection: {e}");
-                None
-            })
+        Self::read_home_libraries(&self.conn, session).unwrap_or_else(|e| {
+            eprintln!("jellocal: couldn't read the Home selection: {e}");
+            None
+        })
     }
 
-    pub fn save_home_libraries(
-        &self,
+    fn read_home_libraries(
+        conn: &Connection,
         session: &Session,
-        home: &HomeLibraries,
-    ) -> rusqlite::Result<()> {
-        self.conn.execute(
+    ) -> rusqlite::Result<Option<HomeLibraries>> {
+        conn.query_row(
+            "SELECT selection FROM home_libraries WHERE server_id = ?1 AND user_id = ?2",
+            params![session.server_id, session.user_id],
+            |r| json_col(r, 0),
+        )
+        .optional()
+    }
+
+    /// Take the write lock before reading so edits from two instances cannot lose each other.
+    pub fn update_home_libraries(
+        &mut self,
+        session: &Session,
+        change: impl FnOnce(Option<HomeLibraries>) -> HomeLibraries,
+    ) -> rusqlite::Result<HomeLibraries> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let home = change(Self::read_home_libraries(&tx, session)?);
+        tx.execute(
             "INSERT OR REPLACE INTO home_libraries (server_id, user_id, selection)
              VALUES (?1, ?2, ?3)",
-            params![session.server_id, session.user_id, to_json(home)?],
+            params![session.server_id, session.user_id, to_json(&home)?],
         )?;
-        Ok(())
+        tx.commit()?;
+        Ok(home)
     }
 
     /// How `library` on `server_id` was last sorted and filtered; `None` when it never was, or
