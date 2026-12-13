@@ -30,8 +30,8 @@ pub const REPOSITORY: Option<&str> = match option_env!("JELLOCAL_REPOSITORY") {
     _ => None,
 };
 
-/// How many releases [`check`] reads: enough to gather every changelog since an old version.
-const LISTED: usize = 30;
+/// Leave room for 30 stable releases alongside the nightlies retained by nightly.yml.
+const LISTED: usize = 30 + 24;
 
 /// How often a running app looks for a new release.
 pub const CHECK_EVERY: Duration = Duration::from_hours(6);

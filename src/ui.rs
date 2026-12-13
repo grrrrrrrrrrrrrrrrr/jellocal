@@ -2778,7 +2778,7 @@ const HDR_VIDEO_BLURB: &str = "On a display that can show HDR, its highlights sh
 const HDR_VIDEO_RESTART_BLURB: &str = "Takes effect the next time Jellocal starts.";
 const STABLE_BLURB: &str = "Tested releases.";
 const NIGHTLY_BLURB: &str =
-    "Built every night from the latest changes, on top of releases. May break.";
+    "Get new builds as often as every six hours when the app changes. May break.";
 const LOCAL_BUILD_BLURB: &str =
     "This copy was built locally, so it doesn't update itself. Install a release to get updates.";
 

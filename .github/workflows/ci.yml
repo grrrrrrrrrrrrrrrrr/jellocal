@@ -157,7 +157,7 @@ jobs:
           bash -n scripts/*.sh
       # An unoptimized bundle: it reuses the test build, while still checking the script, the
       # Info.plist, the GStreamer it carries (GSTREAMER_ROOT is set) and the signing. The
-      # release-profile universal build runs in the release workflow, nightly from main.
+      # release-profile universal build runs in the release workflow for nightlies from main.
       - name: Build app bundle
         if: runner.os == 'macOS'
         run: |

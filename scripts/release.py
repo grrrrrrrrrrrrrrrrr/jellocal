@@ -24,7 +24,7 @@ REPOSITORY = "mattsverse/jellocal"
 DESCRIPTION = "Jellyfin client with offline downloads and local-first playback"
 VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 # A nightly build of the next patch release; the updater (src/updates/version.rs) reads the same form.
-NIGHTLY = re.compile(rf"({VERSION.pattern})-nightly\.([1-9][0-9]*)")
+NIGHTLY = re.compile(rf"(?P<version>{VERSION.pattern})-nightly\.(?P<build>[1-9][0-9]*)")
 # The version line of a formula or cask already in the tap.
 TAP_VERSION = re.compile(r'^  version "([^"]+)"$', re.MULTILINE)
 
@@ -64,7 +64,7 @@ def tag_version(tag, version):
     if tag == f"v{version}":
         return version
     nightly = NIGHTLY.fullmatch(tag.removeprefix("v")) if tag.startswith("v") else None
-    if nightly and nightly.group(1) == next_patch(version):
+    if nightly and nightly["version"] == next_patch(version):
         return tag.removeprefix("v")
     raise ValueError(
         f"Release tag {tag!r} must match Cargo.toml: v{version}, or v{next_patch(version)}-nightly.N"
@@ -72,7 +72,17 @@ def tag_version(tag, version):
 
 
 def write_plist(output, version, build_number="1"):
-    if not re.fullmatch(r"[1-9][0-9]{0,3}", build_number):
+    if not re.fullmatch(r"[1-9][0-9]*", build_number):
+        raise ValueError("The bundle build number must be a positive integer")
+    # Two schedule ticks per hour exhaust a four-digit run number in seven months.
+    # CFBundleVersion allows four digits followed by two components of two digits each.
+    # Keep the existing sequence through 999, then count from 1000.0.0.
+    if NIGHTLY.fullmatch(version) and len(build_number) >= 4:
+        major, rest = divmod(int(build_number) - 1000, 10000)
+        if major >= 9000:
+            raise ValueError("Nightly run number exceeds CFBundleVersion")
+        build_number = f"{1000 + major}.{rest // 100}.{rest % 100}"
+    elif len(build_number) > 4:
         raise ValueError("The bundle build number must be an integer from 1 to 9999")
     with (ROOT / "assets/macos/Info.plist").open("rb") as source:
         metadata = plistlib.load(source)

@@ -54,6 +54,16 @@ class PlistTests(unittest.TestCase):
             metadata = plistlib.loads(output.read_bytes())
         self.assertEqual(metadata["CFBundleShortVersionString"], "1.2.4")
 
+    def test_nightly_run_numbers_fit_the_bundle_version_across_ten_thousand(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "Info.plist"
+            for run, expected in (
+                ("999", "999"), ("1000", "1000.0.0"), ("9999", "1000.89.99"),
+                ("10000", "1000.90.0"), ("11000", "1001.0.0"),
+            ):
+                release.write_plist(output, "1.2.4-nightly.7", run)
+                self.assertEqual(plistlib.loads(output.read_bytes())["CFBundleVersion"], expected)
+
     def test_rejects_invalid_build_numbers(self):
         with self.assertRaises(ValueError):
             release.write_plist(Path("unused"), "1.2.3", "0")
