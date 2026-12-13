@@ -3,6 +3,10 @@
 
 // Only src/player/gpu_frame.rs may allow it (see Cargo.toml's lints).
 #![deny(unsafe_code)]
+// A window, not a console, on Windows: without this, starting the app opens a console beside it.
+// Debug builds keep theirs for the logs. `--formats` still reaches a pipe it's given, as
+// scripts/gstreamer.py's check reads it.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
 mod artwork;
