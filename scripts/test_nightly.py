@@ -39,9 +39,16 @@ class NightlyTests(unittest.TestCase):
     @patch("nightly.published", return_value=[("v0.6.1-nightly.10", True, PUBLISHED)])
     @patch("nightly.subprocess.check_output")
     def test_notes_mark_the_build_and_compare_only_with_its_predecessor(self, api, releases):
-        api.return_value = r"""{"body":"## What's Changed\r\n* a fix"}"""
-        self.assertEqual(notes(CANDIDATE, STABLE), "## 0.6.1-nightly.11\n\n* a fix")
-        self.assertIn("previous_tag_name=v0.6.1-nightly.10", api.call_args.args[0])
+        api.side_effect = [
+            r"""{"body":"## What's Changed\r\n* a fix\n\n**Full Changelog**: https://github.com/owner/app/compare/v0.6.1-nightly.10...v0.6.1-nightly.11"}""",
+            "abc123\n",
+        ]
+        self.assertEqual(notes(CANDIDATE, STABLE), (
+            "## 0.6.1-nightly.11\n\n* a fix\n\n"
+            "**Full Changelog**: https://github.com/owner/app/compare/abc123...v0.6.1-nightly.11"
+        ))
+        self.assertIn("previous_tag_name=v0.6.1-nightly.10", api.call_args_list[0].args[0])
+        self.assertIn("repos/owner/app/commits/v0.6.1-nightly.10", api.call_args.args[0])
         with self.assertRaises(ValueError):
             notes("v0.6.1-nightly.10", STABLE)
 

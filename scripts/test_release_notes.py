@@ -28,7 +28,10 @@ def response(highlights, status="completed", kind="output_text"):
 
 @patch("release_notes.urlopen")
 class ReleaseNotesTests(unittest.TestCase):
-    def test_both_tracks_keep_the_heading_and_all_original_details(self, api):
+    @patch.dict("os.environ", GITHUB_REPOSITORY="example/app")
+    @patch("release_notes.subprocess.check_output")
+    def test_both_tracks_keep_the_full_list_in_one_html_block(self, markdown, api):
+        markdown.return_value = "<ul>\r\n  \r\n<li>Play HDR video</li>\n\n</ul>\n"
         for tag, draft, source in (
             ("v0.6.0", STABLE, "**player:** Play HDR video"),
             ("v0.6.1-nightly.42", NIGHTLY, "Play HDR video"),
@@ -40,9 +43,10 @@ class ReleaseNotesTests(unittest.TestCase):
                 self.assertEqual(json.loads(request["input"]), {"1": source})
                 self.assertFalse(request["store"])
                 heading, details = draft.split("\n\n", 1)
+                self.assertEqual(json.loads(markdown.call_args.kwargs["input"])["text"], details.strip())
                 self.assertEqual(notes, (
                     f"{heading}\n\n- You can now play HDR video.\n\n"
-                    f"<details>\n<summary>Full changelog</summary>\n\n{details.strip()}\n\n</details>"
+                    "<details>\n<summary>Full changelog</summary>\n<ul>\n<li>Play HDR video</li>\n</ul>\n</details>"
                 ))
                 self.assertIsNone(release_notes(tag, notes, "test"), "retry must not nest summaries")
 

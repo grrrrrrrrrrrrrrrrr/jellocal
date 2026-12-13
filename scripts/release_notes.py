@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import subprocess
 import sys
 from urllib.request import Request, urlopen
 
@@ -86,6 +87,21 @@ def summarize(subjects, key):
     return "\n".join(dict.fromkeys(bullets))
 
 
+def folded_changelog(details):
+    # Shipped clients ignore raw HTML, but a blank line ends the HTML block and
+    # makes them render Markdown bullets again. Keep the whole disclosure in one
+    # block, with GitHub rendering the original links and formatting inside it.
+    rendered = subprocess.check_output(
+        ["gh", "api", "markdown", "--input", "-"],
+        input=json.dumps({"mode": "gfm", "context": os.environ["GITHUB_REPOSITORY"], "text": details}),
+        text=True,
+    )
+    html = "\n".join(line for line in rendered.splitlines() if line.strip())
+    if not html:
+        raise ValueError("Empty changelog")
+    return f"<details>\n<summary>Full changelog</summary>\n{html}\n</details>"
+
+
 def release_notes(tag, body, key):
     if not key or "<summary>Full changelog</summary>" in body:
         return None
@@ -100,14 +116,14 @@ def release_notes(tag, body, key):
     version = tag.removeprefix("v")
     if not heading.startswith((f"## {version}", f"## [{version}]")):
         heading, details = f"## {version}", body
-    notes = f"{heading}\n\n{summary}\n\n<details>\n<summary>Full changelog</summary>\n\n{details.strip()}\n\n</details>"
+    notes = f"{heading}\n\n{summary}\n\n{folded_changelog(details.strip())}"
     return notes if len(notes) <= 125000 else None
 
 
 if __name__ == "__main__":
     try:
         notes = release_notes(os.environ["RELEASE_TAG"], sys.stdin.read(), os.getenv("OPENAI_API_KEY"))
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
         # Never log the request, API key, or model output.
         sys.exit(f"Summary failed ({type(error).__name__}). Keeping the original draft.")
     if notes:

@@ -87,6 +87,14 @@ def notes(tag, stable):
     ])
     # The version heading tells the updater these notes cover a single build.
     body = json.loads(result)["body"].removeprefix("## What's Changed").strip()
+    # Pruning the preceding nightly deletes its tag while this release is still available.
+    comparison = f"/compare/{base}...{tag}"
+    if base != stable and comparison in body:
+        sha = subprocess.check_output([
+            "gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/commits/{base}",
+            "-H", "Accept: application/vnd.github.sha",
+        ], text=True).strip()
+        body = body.replace(comparison, f"/compare/{sha}...{tag}")
     return f"## {tag[1:]}\n\n{body}"
 
 

@@ -482,6 +482,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 2
         env:
+          GH_TOKEN: ${{ github.token }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           jq -r '.body // ""' "$RUNNER_TEMP/draft.json" | python3 scripts/release_notes.py > "$RUNNER_TEMP/summary.md"
