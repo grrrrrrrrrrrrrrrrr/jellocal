@@ -26,7 +26,8 @@ for your user only, into `%LOCALAPPDATA%\Programs\Jellocal`, without administrat
 Jellocal to the Start menu and to Settings → Apps, where it's uninstalled. `/S` installs
 silently. The app then updates itself. Uninstalling keeps your downloads, settings and sign-ins.
 The installer isn't code-signed yet, so SmartScreen may warn before it runs (*More info* → *Run
-anyway*).
+anyway*). Releases up to 0.6.0 have no installer: unzip
+`jellocal-<version>-x86_64-pc-windows-msvc.zip` and run `jellocal.exe` inside.
 
 Otherwise, download the `.dmg`, the `.deb`/`.rpm` or an archive from the
 [latest release](https://github.com/mattsverse/jellocal/releases/latest).
