@@ -225,11 +225,17 @@ fn download_verified(
 /// Starts the installed copy again; the caller then quits this one.
 pub fn relaunch(install: &Install) -> std::io::Result<()> {
     match install {
-        Install::App { bundle } => std::process::Command::new("/usr/bin/open")
-            .arg("-n")
-            .arg(bundle)
-            .spawn()
-            .map(drop),
+        Install::App { bundle } => {
+            // Wait for open to accept the launch, not for the new app to exit.
+            let status = std::process::Command::new("/usr/bin/open")
+                .arg("-n")
+                .arg(bundle)
+                .status()?;
+            if !status.success() {
+                return Err(std::io::Error::other("macOS couldn't open Jellocal"));
+            }
+            Ok(())
+        }
         Install::Binary { exe } => std::process::Command::new(exe).spawn().map(drop),
         _ => Err(std::io::Error::other("this copy can't restart itself")),
     }

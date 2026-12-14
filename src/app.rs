@@ -1016,6 +1016,7 @@ impl App {
             && self.updater.install.can_install()
             && !matches!(self.updater.phase, Phase::Ready | Phase::Downloading(_))
             && self.moving_downloads.is_none()
+            && self.stopping.is_empty()
             && !self.jobs.values().any(Job::is_running)
     }
 
