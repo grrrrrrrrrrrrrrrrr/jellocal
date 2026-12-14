@@ -1003,9 +1003,30 @@ impl App {
 
     /// Reopens the app on the installed version and quits this one.
     pub fn restart_for_update(&mut self, tx: &mut Tx) {
-        if self.updater.phase != Phase::Ready {
-            return;
+        if self.updater.phase == Phase::Ready {
+            self.relaunch(tx);
         }
+    }
+
+    /// The same installations that can replace themselves can relaunch. Let file transfers
+    /// finish first, and leave an installed update to its own restart action.
+    pub fn can_restart_for_hdr(&self) -> bool {
+        self.settings.hdr_video != crate::player::hdr_video_running()
+            && self.store.is_on_disk()
+            && self.updater.install.can_install()
+            && !matches!(self.updater.phase, Phase::Ready | Phase::Downloading(_))
+            && self.moving_downloads.is_none()
+            && self.stopping.is_empty()
+            && !self.jobs.values().any(Job::is_running)
+    }
+
+    pub fn restart_for_hdr(&mut self, tx: &mut Tx) {
+        if self.can_restart_for_hdr() {
+            self.relaunch(tx);
+        }
+    }
+
+    fn relaunch(&mut self, tx: &mut Tx) {
         match updates::relaunch(&self.updater.install) {
             Ok(()) => {
                 self.stop_playback();
@@ -2612,8 +2633,19 @@ impl App {
 
     /// Shows HDR video at full brightness from the next start on (see `Settings::hdr_video`).
     pub fn set_hdr_video(&mut self, on: bool) {
+        // This preference only takes effect on the next launch. An in-memory change
+        // would offer to quit without ever applying it.
+        if !self.store.is_on_disk() {
+            self.toast =
+                Some("Can't change HDR while the settings database is unavailable.".into());
+            return;
+        }
+        let previous = self.settings.hdr_video;
         self.settings.hdr_video = on;
-        self.save_settings();
+        if let Err(e) = self.store.save_settings(&self.settings) {
+            self.settings.hdr_video = previous;
+            self.toast = Some(format!("Couldn't save the HDR setting: {e}"));
+        }
     }
 
     pub fn set_autoplay(&mut self, on: bool) {
@@ -3089,9 +3121,9 @@ impl App {
 
     fn spawn_download(&mut self, client: Client, pending: PendingDownload) {
         let key = pending.key();
-        let job = Job::new(pending.item.clone(), pending.quality);
+        let mut job = Job::new(pending.item.clone(), pending.quality);
         let cancel = Arc::clone(&job.cancel);
-        self.jobs.insert(key.clone(), job);
+        let worker_key = key.clone();
         let handle = self.handle.clone();
         let paths = self.paths.clone();
         let spawned = std::thread::Builder::new()
@@ -3108,14 +3140,17 @@ impl App {
                     language: pending.language.as_deref(),
                 };
                 downloads::run(&request, &cancel, &|event| {
-                    let key = key.clone();
+                    let key = worker_key.clone();
                     let run = Arc::clone(&cancel);
                     handle.update(move |s, _| s.on_download_event(&key, &run, event));
                 });
             });
         if let Err(e) = spawned {
-            self.toast = Some(format!("Couldn't start the download: {e}"));
+            let message = format!("Couldn't start the download: {e}");
+            job.error = Some(message.clone());
+            self.toast = Some(message);
         }
+        self.jobs.insert(key, job);
     }
 
     /// Deletes half-written files no unfinished download will continue, off the UI thread.

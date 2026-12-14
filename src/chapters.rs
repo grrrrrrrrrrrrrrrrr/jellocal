@@ -78,9 +78,9 @@ impl SegmentAction {
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::ShowButton => "Show button",
-            Self::Skip => "Skip",
-            Self::Nothing => "Do nothing",
+            Self::ShowButton => "Offer to skip",
+            Self::Skip => "Auto-skip",
+            Self::Nothing => "Play through",
         }
     }
 }
