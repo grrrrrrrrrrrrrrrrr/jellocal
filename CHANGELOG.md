@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.7.0](https://github.com/mattsverse/jellocal/compare/v0.6.0...v0.7.0) (2026-12-13)
+
+
+### Features
+
+* install on Windows with a per-user installer ([72eb94b](https://github.com/mattsverse/jellocal/commit/72eb94bd57857fc5bbf6cc9c94377cb9a3e0acd5))
+* let users choose which libraries appear on Home ([02793ca](https://github.com/mattsverse/jellocal/commit/02793cad465d302dac9c0e7723b657987ecfa8e9))
+* resume playback straight from a Continue watching card ([7d03063](https://github.com/mattsverse/jellocal/commit/7d030634cdaec2f09d7aa7fa59497a0ec8010861))
+* show a Continue watching row on Home ([195459e](https://github.com/mattsverse/jellocal/commit/195459e95140c631b966e76d1ff406354f30edf2))
+* **updates:** summarize releases and avoid duplicate nightly notes ([e60f404](https://github.com/mattsverse/jellocal/commit/e60f404a294269dcabfc40cf4b3244ff788fc3b0))
+
+
+### Bug Fixes
+
+* keep Continue watching current and Home's focus in view ([51aa91c](https://github.com/mattsverse/jellocal/commit/51aa91c5a2b6bf782f4613ef4073cfe460c1976f))
+* keep Home selections independent of global settings ([2aa1ef1](https://github.com/mattsverse/jellocal/commit/2aa1ef19880b0e1172fc51d6fdc2ff1e95fc7f24))
+* keep Home's offset when its row changed while it showed ([cce20c5](https://github.com/mattsverse/jellocal/commit/cce20c53adcd471e9fc5536afa3cd240b416a74d))
+* keep Show all enabled across different library lists ([a2f1cad](https://github.com/mattsverse/jellocal/commit/a2f1cad2da3a2be621b2b2b6d68115a36ab7cfca))
+* keep the license notice and stop on an unreadable file list in the installer ([0ae129c](https://github.com/mattsverse/jellocal/commit/0ae129cb50475c68faef869d86c4dc920b152736))
+* open no console window with the app on Windows ([3b6b680](https://github.com/mattsverse/jellocal/commit/3b6b680670968e6d6b129100a732d5d5cfabd2f6))
+* preserve Home edits from other running instances ([4c50eae](https://github.com/mattsverse/jellocal/commit/4c50eae2e33ed59fb61fbb08c50d373896702426))
+* resume from the card's position and keep Home's offset under the player ([10c94b0](https://github.com/mattsverse/jellocal/commit/10c94b091044ad1c863d3a357902082f71d99822))
+* reveal Home's focus whenever Continue watching changed ([9f76892](https://github.com/mattsverse/jellocal/commit/9f76892431cae6888ff38b0453a388a954711c0d))
+* show 10-bit video on Windows with Rune's 16-bit texture support ([2b34267](https://github.com/mattsverse/jellocal/commit/2b34267c7deda2a49475621c43386022d12e80a2))
+* **updates:** show highlights once in shipped clients and preserve nightly comparisons ([cfb75f0](https://github.com/mattsverse/jellocal/commit/cfb75f0e0db93f1447ab7b7b20450e40caf455e5))
+* wait for the server before showing Continue watching ([888e3c3](https://github.com/mattsverse/jellocal/commit/888e3c3d366fa647daf82420ac4a5e0082f5fdfd))
+
 ## [0.6.0](https://github.com/mattsverse/jellocal/compare/v0.5.0...v0.6.0) (2026-12-12)
 
 
