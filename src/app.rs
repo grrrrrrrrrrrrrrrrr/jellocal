@@ -3121,9 +3121,9 @@ impl App {
 
     fn spawn_download(&mut self, client: Client, pending: PendingDownload) {
         let key = pending.key();
-        let job = Job::new(pending.item.clone(), pending.quality);
+        let mut job = Job::new(pending.item.clone(), pending.quality);
         let cancel = Arc::clone(&job.cancel);
-        self.jobs.insert(key.clone(), job);
+        let worker_key = key.clone();
         let handle = self.handle.clone();
         let paths = self.paths.clone();
         let spawned = std::thread::Builder::new()
@@ -3140,14 +3140,17 @@ impl App {
                     language: pending.language.as_deref(),
                 };
                 downloads::run(&request, &cancel, &|event| {
-                    let key = key.clone();
+                    let key = worker_key.clone();
                     let run = Arc::clone(&cancel);
                     handle.update(move |s, _| s.on_download_event(&key, &run, event));
                 });
             });
         if let Err(e) = spawned {
-            self.toast = Some(format!("Couldn't start the download: {e}"));
+            let message = format!("Couldn't start the download: {e}");
+            job.error = Some(message.clone());
+            self.toast = Some(message);
         }
+        self.jobs.insert(key, job);
     }
 
     /// Deletes half-written files no unfinished download will continue, off the UI thread.
