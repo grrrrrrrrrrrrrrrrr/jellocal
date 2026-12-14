@@ -1012,6 +1012,7 @@ impl App {
     /// finish first, and leave an installed update to its own restart action.
     pub fn can_restart_for_hdr(&self) -> bool {
         self.settings.hdr_video != crate::player::hdr_video_running()
+            && self.store.is_on_disk()
             && self.updater.install.can_install()
             && !matches!(self.updater.phase, Phase::Ready | Phase::Downloading(_))
             && self.moving_downloads.is_none()
@@ -1020,10 +1021,6 @@ impl App {
 
     pub fn restart_for_hdr(&mut self, tx: &mut Tx) {
         if self.can_restart_for_hdr() {
-            if let Err(e) = self.store.save_settings(&self.settings) {
-                self.toast = Some(format!("Couldn't save settings: {e}"));
-                return;
-            }
             self.relaunch(tx);
         }
     }
@@ -2635,8 +2632,19 @@ impl App {
 
     /// Shows HDR video at full brightness from the next start on (see `Settings::hdr_video`).
     pub fn set_hdr_video(&mut self, on: bool) {
+        // This preference only takes effect on the next launch. An in-memory change
+        // would offer to quit without ever applying it.
+        if !self.store.is_on_disk() {
+            self.toast =
+                Some("Can't change HDR while the settings database is unavailable.".into());
+            return;
+        }
+        let previous = self.settings.hdr_video;
         self.settings.hdr_video = on;
-        self.save_settings();
+        if let Err(e) = self.store.save_settings(&self.settings) {
+            self.settings.hdr_video = previous;
+            self.toast = Some(format!("Couldn't save the HDR setting: {e}"));
+        }
     }
 
     pub fn set_autoplay(&mut self, on: bool) {

@@ -3884,6 +3884,34 @@ mod tests {
     }
 
     #[test]
+    fn hdr_restart_requires_a_saved_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            root: dir.path().to_owned(),
+        };
+        let mut rt = home_with(paths.clone(), &[]);
+        rt.state.updater.install = updates::Install::Binary {
+            exe: dir.path().join("jellocal"),
+        };
+        rt.state.open_settings();
+        rt.frame(0.0);
+        rt.settle_all();
+
+        // Simulate the fallback used when opening the database fails.
+        let disk = std::mem::replace(&mut rt.state.store, Store::in_memory());
+        rt.click_by_role("switch", "Full brightness for HDR");
+        assert!(!rt.state.settings.hdr_video);
+        assert!(rt.find("hdr-restart").is_none());
+
+        rt.state.store = disk;
+        rt.click_by_role("switch", "Full brightness for HDR");
+        assert!(Store::startup_settings(&paths).hdr_video);
+        assert!(rt.find("hdr-restart").is_some());
+        rt.click_by_role("switch", "Full brightness for HDR");
+        assert!(rt.find("hdr-restart").is_none());
+    }
+
+    #[test]
     fn home_can_hide_every_library_and_restore_just_one() {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths {
