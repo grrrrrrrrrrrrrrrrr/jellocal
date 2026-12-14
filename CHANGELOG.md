@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.8.0](https://github.com/mattsverse/jellocal/compare/v0.7.0...v0.8.0) (2026-12-14)
+
+
+### Features
+
+* group settings and clarify playback and download controls ([ca9d510](https://github.com/mattsverse/jellocal/commit/ca9d5106c84d286ff6bdf03e1ff119748485574b))
+
+
+### Bug Fixes
+
+* mark downloads failed when their worker cannot start ([8dd25d0](https://github.com/mattsverse/jellocal/commit/8dd25d07454c9b609dba19a4a7cb2e8f4f0ddc87))
+* require saved HDR settings before offering a restart ([8d1ee81](https://github.com/mattsverse/jellocal/commit/8d1ee811d39cc971326fb0c0fccf4452ec85cf91))
+* wait for download cleanup and check macOS relaunch status ([a85ef73](https://github.com/mattsverse/jellocal/commit/a85ef7334690b23d840c30411fb2ad14449dedc1))
+
 ## [0.7.0](https://github.com/mattsverse/jellocal/compare/v0.6.0...v0.7.0) (2026-12-13)
 
 
