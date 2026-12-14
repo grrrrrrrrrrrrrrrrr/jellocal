@@ -1003,9 +1003,32 @@ impl App {
 
     /// Reopens the app on the installed version and quits this one.
     pub fn restart_for_update(&mut self, tx: &mut Tx) {
-        if self.updater.phase != Phase::Ready {
-            return;
+        if self.updater.phase == Phase::Ready {
+            self.relaunch(tx);
         }
+    }
+
+    /// The same installations that can replace themselves can relaunch. Let file transfers
+    /// finish first, and leave an installed update to its own restart action.
+    pub fn can_restart_for_hdr(&self) -> bool {
+        self.settings.hdr_video != crate::player::hdr_video_running()
+            && self.updater.install.can_install()
+            && !matches!(self.updater.phase, Phase::Ready | Phase::Downloading(_))
+            && self.moving_downloads.is_none()
+            && !self.jobs.values().any(Job::is_running)
+    }
+
+    pub fn restart_for_hdr(&mut self, tx: &mut Tx) {
+        if self.can_restart_for_hdr() {
+            if let Err(e) = self.store.save_settings(&self.settings) {
+                self.toast = Some(format!("Couldn't save settings: {e}"));
+                return;
+            }
+            self.relaunch(tx);
+        }
+    }
+
+    fn relaunch(&mut self, tx: &mut Tx) {
         match updates::relaunch(&self.updater.install) {
             Ok(()) => {
                 self.stop_playback();

@@ -23,8 +23,8 @@ use rune::{
 use rune_kit::shell::WindowTitlebar;
 use rune_kit::{
     Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, Kit, Markdown,
-    Menu as KitMenu, MenuEntry, MenuItem, Placement, Progress, SegmentedControl, Select, Slider,
-    Spinner, Switch, TextField, Toast, ToastRegion,
+    Menu as KitMenu, MenuEntry, MenuItem, Placement, Progress, SegmentedControl, Select,
+    SelectAppearance, Slider, Spinner, Switch, TextField, Toast, ToastRegion,
 };
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -89,7 +89,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         None if s.adding_server || (s.session.is_none() && !s.browse_offline) => {
             sign_in_view(s, &t, dark, insets)
         }
-        None => shell(s, &t, dark, scale, insets),
+        None => shell(s, &t, dark, scale, insets, cx.window_size().0),
     };
     let base = col()
         .w_full()
@@ -222,7 +222,11 @@ fn waiting(label: &str, t: &Theme, dark: bool) -> El {
 
 /// A picker for a streaming or download quality, as a rune-kit `Select` whose menu is mounted
 /// in the overlay layer. `key` is its element key; `menu` says which setting it changes.
-fn quality_select(s: &App, key: &str, menu: Menu, k: &Kit, placement: Placement) -> El {
+fn quality_select(s: &App, key: &str, menu: Menu, k: &Kit, appearance: SelectAppearance) -> El {
+    let (placement, menu_width) = match appearance {
+        SelectAppearance::Field => (Placement::BottomEnd, 170.0),
+        SelectAppearance::Inline => (Placement::BottomStart, 200.0),
+    };
     let download = menu == Menu::DownloadQuality;
     let (current, title) = if download {
         (s.settings.download_quality, "Download quality")
@@ -233,9 +237,10 @@ fn quality_select(s: &App, key: &str, menu: Menu, k: &Kit, placement: Placement)
     let select = with_layer(|layer| {
         Select::new(key, &labels)
             .label(title)
+            .appearance(appearance)
             .current(Some(current.label()))
             .width(170.0)
-            .menu_width(200.0)
+            .menu_width(menu_width)
             .placement(placement)
             .open(s.menu.as_ref() == Some(&menu))
             .on_toggle(move |s: &mut App| s.toggle_menu(menu.clone()))
@@ -251,6 +256,13 @@ fn quality_select(s: &App, key: &str, menu: Menu, k: &Kit, placement: Placement)
             })
             .build(k, layer)
     });
+    let select = match appearance {
+        SelectAppearance::Field => {
+            let field = select.focus_visible_within_ring(2.0, 1.0, k.c.border_focus);
+            field.border(1.0, k.c.text_base.alpha(0.18))
+        }
+        SelectAppearance::Inline => select,
+    };
     select_on_page(select, key, title)
 }
 
@@ -910,7 +922,7 @@ fn sign_in_view(s: &App, t: &Theme, dark: bool, insets: ChromeInsets) -> El {
 
 // --- Shell: header + pages -----------------------------------------------------------------------
 
-fn shell(s: &App, t: &Theme, dark: bool, scale: f32, insets: ChromeInsets) -> El {
+fn shell(s: &App, t: &Theme, dark: bool, scale: f32, insets: ChromeInsets, width: f32) -> El {
     let page = match s.page() {
         Page::Home => home(s, t, dark, scale),
         Page::Folder(item) => folder(s, item, t, dark, scale),
@@ -933,7 +945,7 @@ fn shell(s: &App, t: &Theme, dark: bool, scale: f32, insets: ChromeInsets) -> El
             }
             false
         })
-        .child(header(s, t, dark, insets))
+        .child(header(s, t, dark, insets, width))
         .child(el().w_full().h(1.0).fill(t.separator))
         .child(page)
 }
@@ -953,8 +965,23 @@ fn page_title(s: &App) -> String {
     }
 }
 
-fn header(s: &App, t: &Theme, dark: bool, insets: ChromeInsets) -> El {
+fn header(s: &App, t: &Theme, dark: bool, insets: ChromeInsets, width: f32) -> El {
     let mut bar = titlebar(insets, t.bg).key("header");
+    let settings = s.page() == &Page::Settings;
+    if settings {
+        // Follow the centered column while always leaving room for native window controls.
+        let margin = ((width - SETTINGS_WIDTH) / 2.0).max(28.0);
+        bar = bar
+            .leading_padding((margin - insets.leading - 34.0).max(20.0))
+            .trailing_padding((margin - insets.trailing).max(20.0));
+    }
+    let nav_button = |key: &'static str, label: &str| {
+        if settings {
+            settings_button(key, label, t, dark)
+        } else {
+            button(key, label, t, false, dark)
+        }
+    };
     if s.nav.len() > 1 {
         bar = bar.leading(
             IconButton::new(&rune_kit::glyphs::CHEVRON_LEFT)
@@ -965,9 +992,7 @@ fn header(s: &App, t: &Theme, dark: bool, insets: ChromeInsets) -> El {
                 .key("back"),
         );
         if s.nav.len() > 2 {
-            bar = bar.leading(
-                button("home", "Home", t, false, dark).on_press(|s: &mut App| s.go_home()),
-            );
+            bar = bar.leading(nav_button("home", "Home").on_press(|s: &mut App| s.go_home()));
         }
     }
 
@@ -980,7 +1005,7 @@ fn header(s: &App, t: &Theme, dark: bool, insets: ChromeInsets) -> El {
         .truncate()
         .role("heading");
     let tabs = match (&s.session, s.page()) {
-        (None, _) => title,
+        (None, _) | (_, Page::Settings) => title,
         (Some(_), Page::Home) => server_switcher(s, t.text, t, dark),
         (Some(_), _) => row()
             .gap(10.0)
@@ -1001,7 +1026,7 @@ fn header(s: &App, t: &Theme, dark: bool, insets: ChromeInsets) -> El {
             ));
         }
         (Connection::Online, true) => {
-            right = right.child(pill("Online", tok::accent(4, dark), t));
+            right = right.child(connection_pill("Online", t, dark));
         }
         (Connection::Checking, true) => {
             right = right.child(pill("Connecting…", t.text_secondary, t));
@@ -1009,9 +1034,7 @@ fn header(s: &App, t: &Theme, dark: bool, insets: ChromeInsets) -> El {
         (Connection::Offline(why), true) => {
             right = right
                 .child(pill("Offline", tok::accent(3, dark), t).a11y_value(why.clone()))
-                .child(
-                    button("retry", "Retry", t, false, dark).on_press(|s: &mut App| s.refresh()),
-                );
+                .child(nav_button("retry", "Retry").on_press(|s: &mut App| s.refresh()));
         }
     }
     if s.update_track() == Track::Nightly {
@@ -1021,12 +1044,12 @@ fn header(s: &App, t: &Theme, dark: bool, insets: ChromeInsets) -> El {
         right = right.child(control);
     }
     if s.page() != &Page::Search {
-        right = right.child(button("search", "Search", t, false, dark).on_press(
-            |s: &mut App, tx: &mut Tx| {
+        right = right.child(
+            nav_button("search", "Search").on_press(|s: &mut App, tx: &mut Tx| {
                 s.nav.note_focus(tx);
                 s.open_search(tx);
-            },
-        ));
+            }),
+        );
     }
     let active = s.jobs.values().filter(|j| j.is_running()).count();
     let dl_label = if active > 0 {
@@ -1034,18 +1057,20 @@ fn header(s: &App, t: &Theme, dark: bool, insets: ChromeInsets) -> El {
     } else {
         format!("Downloads ({})", s.downloads.items.len())
     };
-    right = right.child(button("downloads", &dl_label, t, false, dark).on_press(
-        |s: &mut App, tx: &mut Tx| {
+    right = right.child(
+        nav_button("downloads", &dl_label).on_press(|s: &mut App, tx: &mut Tx| {
             s.nav.note_focus(tx);
             s.open_downloads();
-        },
-    ));
-    right = right.child(button("settings", "Settings", t, false, dark).on_press(
-        |s: &mut App, tx: &mut Tx| {
-            s.nav.note_focus(tx);
-            s.open_settings();
-        },
-    ));
+        }),
+    );
+    if !settings {
+        right = right.child(button("settings", "Settings", t, false, dark).on_press(
+            |s: &mut App, tx: &mut Tx| {
+                s.nav.note_focus(tx);
+                s.open_settings();
+            },
+        ));
+    }
     bar.trailing(right).build(kit(dark))
 }
 
@@ -1149,6 +1174,11 @@ fn update_control(s: &App, t: &Theme, dark: bool) -> Option<El> {
         ),
         _ => None,
     }
+}
+
+fn connection_pill(label: &str, t: &Theme, dark: bool) -> El {
+    let green = tok::accent(4, dark);
+    pill(label, green, t).fill(green.alpha(if dark { 0.14 } else { 0.10 }))
 }
 
 fn pill(label: &str, dot: Color, t: &Theme) -> El {
@@ -2346,7 +2376,7 @@ fn download_control(s: &App, item: &BaseItem, t: &Theme, dark: bool) -> El {
             "dl-quality",
             Menu::DownloadQuality,
             kit(dark),
-            Placement::BottomStart,
+            SelectAppearance::Inline,
         ));
     let tracks = item
         .media_sources
@@ -2547,50 +2577,64 @@ fn downloads_page(s: &App, t: &Theme, dark: bool, scale: f32) -> El {
     scroll_page(s, content)
 }
 
+/// Neutral buttons share the card colour in dark mode. Keep their edges visible.
+fn settings_button(key: impl rune::IntoMemoKey, label: &str, t: &Theme, dark: bool) -> El {
+    let action = button(key, label, t, false, dark);
+    if dark {
+        action.fill(t.card.mix(t.text, 0.052))
+    } else {
+        action
+    }
+}
+
 /// Every server signed in to: the one in use, a way to switch to each other, sign out of
 /// each, and add another.
 fn servers_section(s: &App, t: &Theme, dark: bool) -> El {
-    let mut list = col().w_full().max_w(640.0).gap(4.0);
-    for session in &s.sessions {
+    let mut list = col().gap(10.0);
+    for (index, session) in s.sessions.iter().enumerate() {
+        if index != 0 {
+            list = list.child(divider(t));
+        }
         let id = session.server_id.clone();
         let active = id == s.active_server_id();
+        let name = s.server_name(&id);
+        let account = format!("{} · {}", session.user_name, session.server_url);
         let mut actions = row().gap(8.0).items_center();
         if active {
-            actions = actions.child(pill("In use", tok::accent(4, dark), t));
+            actions = actions.child(connection_pill("In use", t, dark));
         } else {
             let to = id.clone();
             actions = actions.child(
-                button(format!("server/{id}/switch"), "Switch", t, false, dark)
+                settings_button(format!("server/{id}/switch"), "Switch", t, dark)
                     .on_press(move |s: &mut App| s.switch_server(&to)),
             );
         }
         let out = id.clone();
         actions = actions.child(
-            button(format!("server/{id}/signout"), "Sign out", t, false, dark)
+            settings_button(format!("server/{id}/signout"), "Sign out", t, dark)
                 .on_press(move |s: &mut App| s.request_sign_out(&out)),
         );
         list = list.child(
             row()
                 .key(format!("server/{id}"))
                 .w_full()
-                .gap(16.0)
-                .padding(10.0)
-                .radius(10.0)
+                .gap(12.0)
                 .items_center()
-                .fill(if active { t.card } else { Color::TRANSPARENT })
                 .child(
                     col()
                         .grow(1.0)
                         .min_w(0.0)
                         .gap(2.0)
                         .child(
-                            text(s.server_name(&session.server_id).to_owned())
+                            text(name.to_owned())
+                                .help_when_truncated(name.to_owned())
                                 .font(type_::TITLE)
                                 .color(t.text)
                                 .truncate(),
                         )
                         .child(
-                            text(format!("{} · {}", session.user_name, session.server_url))
+                            text(account.clone())
+                                .help_when_truncated(account)
                                 .font(type_::LABEL)
                                 .color(t.text_secondary)
                                 .truncate(),
@@ -2599,156 +2643,206 @@ fn servers_section(s: &App, t: &Theme, dark: bool) -> El {
                 .child(actions),
         );
     }
-    col()
-        .gap(12.0)
-        .child(section("Servers", t))
-        .child(
-            text(SERVERS_BLURB)
-                .font(type_::BODY)
-                .color(t.text_secondary)
-                .wrap()
-                .max_w(560.0),
-        )
-        .child(list)
-        .child(
-            row().child(
-                button("server-add", "Add server", t, false, dark)
+    list.child(divider(t)).child(
+        row()
+            .gap(16.0)
+            .items_center()
+            .child(
+                setting_hint("Switch between servers without signing out.", t)
+                    .grow(1.0)
+                    .min_w(0.0),
+            )
+            .child(
+                settings_button("server-add", "Add server", t, dark)
                     .on_press(|s: &mut App| s.add_server()),
             ),
-        )
+    )
 }
+
+fn divider(t: &Theme) -> El {
+    el().w_full().h(1.0).fill(t.separator)
+}
+
+fn setting_hint(hint: &str, t: &Theme) -> El {
+    text(hint.to_owned())
+        .font(type_::LABEL.lh(17.0))
+        .color(t.text_secondary.mix(t.text, 0.12))
+        .wrap()
+}
+
+fn settings_group(title: &str, body: El, t: &Theme) -> El {
+    let panel = body.padding(16.0).radius(12.0).fill(t.card);
+    col().gap(10.0).child(section(title, t)).child(panel)
+}
+
+fn setting_row(label: &str, hint: El, control: El, t: &Theme) -> El {
+    row()
+        .items_center()
+        .flex_wrap()
+        .gap(12.0)
+        .child(
+            col()
+                .w(180.0)
+                .grow(1.0)
+                .gap(3.0)
+                .child(
+                    text(label.to_owned())
+                        .font(type_::TITLE)
+                        .color(t.text)
+                        .wrap(),
+                )
+                .child(hint),
+        )
+        .child(control)
+}
+
+const SETTINGS_WIDTH: f32 = 840.0;
 
 fn settings_page(s: &App, t: &Theme, dark: bool) -> El {
     let k = kit(dark);
-    let current = s.update_track();
-    let tracks = [Track::Stable, Track::Nightly];
-    let track_picker = SegmentedControl::new(
-        &tracks.map(Track::label),
-        tracks.iter().position(|t| *t == current),
-    )
-    .label("Update channel")
-    .description(0, STABLE_BLURB)
-    .description(1, NIGHTLY_BLURB)
-    .on_pick(move |s: &mut App, i: usize, _: &mut Tx| s.set_update_track(tracks[i]))
-    .build(k)
-    .key("update-channel");
-    let mut updates_col = col().gap(12.0).child(section("Updates", t)).child(
-        text(format!("Jellocal {}", updates::current()))
-            .font(type_::BODY)
-            .color(t.text_secondary),
-    );
-    if Updater::enabled() {
-        updates_col = updates_col
-            .child(leave_on_arrows::<App>(
-                track_picker,
-                "update-channel",
-                "Update channel",
-            ))
-            .child(
-                text(if current == Track::Nightly {
-                    NIGHTLY_BLURB
-                } else {
-                    STABLE_BLURB
-                })
-                .font(type_::LABEL)
-                .color(t.text_secondary),
-            )
-            .child(update_status(s, t, dark));
+    // A selected segment normally has the same surface as the surrounding card.
+    let mut controls = k.clone();
+    controls.c.bg_base = rune::oklch(0.50, 0.075, 257.0);
+    controls.c.text_base = Color::WHITE;
+    controls.c.bg_accent = controls.c.bg_base;
+    if dark {
+        controls.c.layer_01 = t.bg.mix(Color::BLACK, 0.62);
     } else {
-        updates_col = updates_col.child(
-            text(LOCAL_BUILD_BLURB)
-                .font(type_::BODY)
-                .color(t.text_secondary)
-                .wrap()
-                .max_w(560.0),
-        );
+        // Hover uses the selected label colour too.
+        controls.c.hover = controls.c.bg_base.mix(t.text, 0.26);
+        controls.c.layer_04 = t.card.mix(t.text, 0.62);
     }
-    let mut content = col();
-    if !s.sessions.is_empty() {
-        content = content.child(servers_section(s, t, dark));
-    }
-    let quality_row = |label: &str, key: &str, menu: Menu| {
-        row()
+    let version = format!("Jellocal {}", updates::current());
+    let updates_col = if Updater::enabled() {
+        let current = s.update_track();
+        let tracks = [Track::Stable, Track::Nightly];
+        let picker = SegmentedControl::new(
+            &tracks.map(Track::label),
+            tracks.iter().position(|t| *t == current),
+        )
+        .label("Update channel")
+        .fit()
+        .description(0, STABLE_BLURB)
+        .description(1, NIGHTLY_BLURB)
+        .on_pick(move |s: &mut App, i: usize, _: &mut Tx| s.set_update_track(tracks[i]))
+        .build(&controls)
+        .key("update-channel");
+        let hint = if current == Track::Nightly {
+            NIGHTLY_BLURB
+        } else {
+            STABLE_BLURB
+        };
+        col()
             .gap(12.0)
-            .items_center()
-            .child(
-                text(label.to_owned())
-                    .font(type_::BODY)
-                    .color(t.text)
-                    .w(150.0),
-            )
-            .child(quality_select(s, key, menu, k, Placement::BottomStart))
+            .child(setting_row(
+                "Update channel",
+                setting_hint(hint, t),
+                leave_on_arrows::<App>(picker, "update-channel", "Update channel"),
+                t,
+            ))
+            .child(divider(t))
+            .child(update_status(s, t, dark, version))
+    } else {
+        col()
+            .gap(3.0)
+            .child(text(version).font(type_::TITLE).color(t.text))
+            .child(setting_hint(LOCAL_BUILD_BLURB, t))
+    };
+    let mut content = col().w_full().max_w(SETTINGS_WIDTH).gap(22.0);
+    if !s.sessions.is_empty() {
+        content = content.child(settings_group("Servers", servers_section(s, t, dark), t));
+    }
+    let quality = |key, menu| quality_select(s, key, menu, k, SelectAppearance::Field);
+    let toggle = |label: &str, hint: &str, switch: Switch, key: &str, pending: bool| {
+        let control = switch
+            .label(label)
+            .hide_label()
+            .build(&controls)
+            .key(key.to_owned())
+            .description(hint.to_owned())
+            .py(10.0)
+            .pl(10.0);
+        let mut actions = row().gap(6.0).items_center();
+        if pending && s.can_restart_for_hdr() {
+            actions = actions.child(
+                settings_button("hdr-restart", "Restart now", t, dark)
+                    .on_press(|s: &mut App, tx: &mut Tx| s.restart_for_hdr(tx)),
+            );
+        }
+        let caption = setting_hint(hint, t);
+        let caption = if pending {
+            caption.color(if dark {
+                tok::accent(3, dark).mix(t.text, 0.25)
+            } else {
+                tok::accent(3, dark).mix(t.text, 0.66)
+            })
+        } else {
+            caption
+        };
+        setting_row(label, caption, actions.child(control), t)
+    };
+    let running = crate::player::hdr_video_running();
+    let hdr_hint = match (s.settings.hdr_video, running) {
+        (true, false) => "Restart Jellocal to turn on full HDR brightness.",
+        (false, true) => "Restart Jellocal to turn off full HDR brightness.",
+        _ => "Brighter highlights use more power. Requires an HDR display and a restart.",
     };
     let playback = col()
-        .gap(12.0)
-        .child(section("Playback", t))
-        .child(
-            text(STREAM_QUALITY_BLURB)
-                .font(type_::BODY)
-                .color(t.text_secondary)
-                .wrap(),
-        )
-        .child(quality_row(
+        .gap(11.0)
+        .child(setting_row(
             "Streaming quality",
-            "stream-quality",
-            Menu::StreamQuality,
+            setting_hint("Lower the quality if your connection is slow.", t),
+            quality("stream-quality", Menu::StreamQuality),
+            t,
         ))
-        .child(
-            text(DOWNLOAD_QUALITY_BLURB)
-                .font(type_::BODY)
-                .color(t.text_secondary)
-                .wrap(),
-        )
-        .child(quality_row(
-            "Download quality",
-            "download-quality",
-            Menu::DownloadQuality,
-        ))
-        .child(
+        .child(divider(t))
+        .child(toggle(
+            "Autoplay",
+            "Start the next episode after a countdown, or play the next album track.",
             Switch::new(s.settings.autoplay)
-                .label("Play the next episode automatically")
-                .description(AUTOPLAY_BLURB)
-                .on_toggle(|s: &mut App| s.set_autoplay(!s.settings.autoplay))
-                .build(k)
-                .key("autoplay"),
-        );
-    let restart = s.settings.hdr_video != crate::player::hdr_video_running();
-    let playback = playback.child(
-        Switch::new(s.settings.hdr_video)
-            .label("Show HDR at full brightness")
-            .description(if restart {
-                HDR_VIDEO_RESTART_BLURB
-            } else {
-                HDR_VIDEO_BLURB
-            })
-            .on_toggle(|s: &mut App| s.set_hdr_video(!s.settings.hdr_video))
-            .build(k)
-            .key("hdr-video"),
-    );
-    scroll_page(
-        s,
-        content
-            .child(playback)
-            .child(skipping_section(s, t, dark))
-            .child(storage_section(s, t, dark))
-            .child(updates_col),
-    )
+                .on_toggle(|s: &mut App| s.set_autoplay(!s.settings.autoplay)),
+            "autoplay",
+            false,
+        ))
+        .child(divider(t))
+        .child(toggle(
+            "Full brightness for HDR",
+            hdr_hint,
+            Switch::new(s.settings.hdr_video)
+                .on_toggle(|s: &mut App| s.set_hdr_video(!s.settings.hdr_video)),
+            "hdr-video",
+            s.settings.hdr_video != running,
+        ));
+    let downloads = col()
+        .gap(12.0)
+        .child(setting_row(
+            "Download quality",
+            setting_hint("Lower quality saves space on new downloads.", t),
+            quality("download-quality", Menu::DownloadQuality),
+            t,
+        ))
+        .child(divider(t))
+        .child(storage_section(s, t, dark));
+    content = content
+        .child(settings_group("Playback", playback, t))
+        .child(settings_group(
+            "Skipping",
+            skipping_section(s, t, &controls),
+            t,
+        ))
+        .child(settings_group("Downloads", downloads, t))
+        .child(settings_group("Updates", updates_col, t));
+    scroll_page(s, col().items_center().child(content))
 }
 
 /// What the player does at each kind of marked segment: offer a button, skip, or play it.
-fn skipping_section(s: &App, t: &Theme, dark: bool) -> El {
-    let k = kit(dark);
+fn skipping_section(s: &App, t: &Theme, segments: &Kit) -> El {
     let labels = SegmentAction::ALL.map(SegmentAction::label);
-    let mut group = col()
-        .gap(12.0)
-        .child(section("Intros and credits", t))
-        .child(
-            text(SKIPPING_BLURB)
-                .font(type_::BODY)
-                .color(t.text_secondary)
-                .wrap(),
-        );
-    for kind in SKIPPABLE {
+    let mut group = col().gap(6.0);
+    for (index, kind) in SKIPPABLE.into_iter().enumerate() {
+        if index != 0 {
+            group = group.child(divider(t));
+        }
         let current = s.settings.skip.action(kind);
         let name = chapters::kind_label(kind);
         let picker = SegmentedControl::new(
@@ -2762,19 +2856,32 @@ fn skipping_section(s: &App, t: &Theme, dark: bool) -> El {
                 s.set_segment_action(kind, *action);
             }
         })
-        .build(k)
+        .build(segments)
         .key(format!("skip/{name}"));
         // Up and Down go on to the next kind, rather than through its options.
         let picker = leave_on_arrows::<App>(picker, &format!("skip/{name}"), name);
         group = group.child(
             row()
-                .gap(12.0)
+                .flex_wrap()
+                .gap(8.0)
                 .items_center()
-                .child(text(name).font(type_::BODY).color(t.text).w(150.0))
+                .child(
+                    text(name)
+                        .font(type_::TITLE)
+                        .color(t.text)
+                        .min_w(90.0)
+                        .grow(1.0),
+                )
                 .child(picker),
         );
     }
-    group
+    group.child(divider(t)).child(
+        setting_hint(
+            "Requires Jellyfin 10.10 or later with a plugin that marks these segments.",
+            t,
+        )
+        .pt(4.0),
+    )
 }
 
 /// Where downloads are stored, and the controls to change or open it.
@@ -2782,12 +2889,12 @@ fn storage_section(s: &App, t: &Theme, dark: bool) -> El {
     let dir = s.settings.downloads_dir(&s.paths);
     let custom = s.settings.download_dir.is_some();
     let mut actions = row().gap(8.0).items_center().child(
-        button("download-dir/change", "Change…", t, false, dark)
+        settings_button("download-dir/change", "Change…", t, dark)
             .on_press(|s: &mut App, tx: &mut Tx| s.choose_download_dir(tx)),
     );
     let open = dir.clone();
     actions = actions.child(
-        button("download-dir/open", "Open folder", t, false, dark).on_press(
+        settings_button("download-dir/open", "Open folder", t, dark).on_press(
             move |s: &mut App, tx: &mut Tx| {
                 if let Err(e) = std::fs::create_dir_all(&open)
                     .map_err(|e| e.to_string())
@@ -2800,29 +2907,29 @@ fn storage_section(s: &App, t: &Theme, dark: bool) -> El {
     );
     if custom {
         actions = actions.child(
-            button("download-dir/default", "Use default", t, false, dark)
+            settings_button("download-dir/default", "Use default", t, dark)
                 .on_press(|s: &mut App| s.set_download_dir(None)),
         );
     }
     let mut group = col()
-        .gap(12.0)
-        .child(section("Downloads", t))
-        .child(
-            text(STORAGE_BLURB)
-                .font(type_::BODY)
-                .color(t.text_secondary)
-                .wrap(),
-        )
+        .gap(8.0)
+        .child(setting_row(
+            "Download folder",
+            setting_hint("Also moves existing downloads.", t),
+            actions.flex_wrap(),
+            t,
+        ))
         .child(
             text(dir.display().to_string())
                 .key("download-dir/path")
-                .font(type_::BODY.mono())
+                .font(type_::LABEL.mono().lh(17.0))
                 .color(t.text)
-                .truncate_middle()
-                .shrink()
-                .min_w(0.0),
-        )
-        .child(actions);
+                .wrap_anywhere()
+                .px(10.0)
+                .py(7.0)
+                .radius(6.0)
+                .fill(t.bg),
+        );
     if let Some(to) = &s.moving_downloads {
         group = group.child(waiting(
             &format!("Moving your downloads to {}…", to.display()),
@@ -2833,44 +2940,32 @@ fn storage_section(s: &App, t: &Theme, dark: bool) -> El {
     group
 }
 
-const SERVERS_BLURB: &str = "Stay signed in to several servers and switch between them. \
-    Downloads from every server stay on this computer and play from any of them.";
-const STORAGE_BLURB: &str = "Where downloaded movies, episodes and music are kept. Choosing \
-     another folder moves the ones you already have there.";
-const STREAM_QUALITY_BLURB: &str = "Streaming quality. Original plays the file as it is when this computer can; a lower quality \
-     has the server convert it, for slow connections. Downloads always play from the file.";
-const DOWNLOAD_QUALITY_BLURB: &str = "Download quality. A lower quality makes smaller files, converted by the server as they \
-     download.";
-const SKIPPING_BLURB: &str = "On servers that mark them (Jellyfin 10.10 and later, with a plugin \
-     that finds them), the player can offer to skip intros, credits and the like, or skip them \
-     by itself.";
-const AUTOPLAY_BLURB: &str = "Near the end of an episode, the next one is shown with a countdown, \
-     then plays; at the end of a song, the album's next track plays.";
-const HDR_VIDEO_BLURB: &str = "On a display that can show HDR, its highlights shine brighter than \
-     the rest of the screen; otherwise HDR is toned down to fit. Translucent parts of the app \
-     blend a little differently, and it uses a bit more power.";
-const HDR_VIDEO_RESTART_BLURB: &str = "Takes effect the next time Jellocal starts.";
 const STABLE_BLURB: &str = "Tested releases.";
 const NIGHTLY_BLURB: &str =
     "Get new builds as often as every six hours when the app changes. May break.";
 const LOCAL_BUILD_BLURB: &str =
-    "This copy was built locally, so it doesn't update itself. Install a release to get updates.";
+    "Local builds don't update automatically. Install a release to get updates.";
 
 /// The update section's status line, actions, how to update a copy the app can't replace, and
 /// what changed since the running version.
-fn update_status(s: &App, t: &Theme, dark: bool) -> El {
+fn update_status(s: &App, t: &Theme, dark: bool, version: String) -> El {
     let u = &s.updater;
-    let mut line = row().key("update-status").gap(12.0).items_center();
+    let mut details = col()
+        .gap(3.0)
+        .w(180.0)
+        .grow(1.0)
+        .child(text(version).font(type_::TITLE).color(t.text));
     let status = u.status();
     if !status.is_empty() {
-        line = line.child(
-            text(status)
-                .font(type_::BODY)
-                .color(t.text_secondary)
-                .shrink()
-                .wrap(),
-        );
+        details = details.child(setting_hint(&status, t));
     }
+    let mut line = row()
+        .key("update-status")
+        .flex_wrap()
+        .justify_end()
+        .gap(12.0)
+        .items_center()
+        .child(details);
     if u.can_install() {
         line = line.child(
             button("update", "Update", t, true, dark).on_press(|s: &mut App| s.install_update()),
@@ -2880,7 +2975,7 @@ fn update_status(s: &App, t: &Theme, dark: bool) -> El {
     }
     if u.can_check() {
         line = line.child(
-            button("update-check", "Check for updates", t, false, dark)
+            settings_button("update-check", "Check for updates", t, dark)
                 .on_press(|s: &mut App| s.check_for_updates(true)),
         );
     }
@@ -2889,6 +2984,7 @@ fn update_status(s: &App, t: &Theme, dark: bool) -> El {
         if let Some(how) = u.install.instructions() {
             section = section.child(
                 row()
+                    .flex_wrap()
                     .gap(12.0)
                     .items_center()
                     .child(
@@ -2899,7 +2995,7 @@ fn update_status(s: &App, t: &Theme, dark: bool) -> El {
                             .max_w(560.0),
                     )
                     .child(
-                        button("update-page", "Open the release page", t, false, dark)
+                        settings_button("update-page", "Open the release page", t, dark)
                             .on_press(|s: &mut App, tx: &mut Tx| s.open_release_page(tx)),
                     ),
             );
