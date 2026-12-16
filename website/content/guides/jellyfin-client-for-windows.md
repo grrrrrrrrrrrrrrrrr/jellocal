@@ -60,11 +60,12 @@ Credential Manager.
 ## Uninstall
 
 If you used the installer, uninstall Jellocal from Settings → Apps. If you unzipped a release,
-delete the folder you unzipped it into.
+delete `jellocal.exe` and the files that came with it from where you unzipped it.
 
 Either way, your downloads, settings and sign-ins stay, so a reinstall picks up where you left
 off. To remove them too, sign out of each server first, which deletes its token from Credential
-Manager, then delete `%APPDATA%\jellocal`, and any folder you chose in Settings → Downloads.
+Manager, then delete `%APPDATA%\jellocal`. If you chose a folder in Settings → Downloads, delete
+Jellocal's downloads from it too; the folder may hold other files.
 
 ## Updates
 
