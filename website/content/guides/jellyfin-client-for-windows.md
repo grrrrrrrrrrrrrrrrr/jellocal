@@ -14,7 +14,7 @@ Jellocal runs on Windows on x86_64.
 
 Download the installer, `jellocal-<version>-x86_64-pc-windows-msvc-setup.exe`, from the
 [latest release](https://github.com/mattsverse/jellocal/releases/latest), check it against the
-release's `SHA256SUMS`, and run it. It installs for you only, into
+release's `SHA256SUMS`, and run it. It installs for you only, by default into
 `%LOCALAPPDATA%\Programs\Jellocal`, without asking for administrator rights, and adds Jellocal to
 the Start menu, with a desktop shortcut if you want one. Run it with `/S` to install silently.
 
