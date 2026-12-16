@@ -63,9 +63,9 @@ If you used the installer, uninstall Jellocal from Settings → Apps. If you unz
 delete `jellocal.exe` and the files that came with it from where you unzipped it.
 
 Either way, your downloads, settings and sign-ins stay, so a reinstall picks up where you left
-off. To remove them too, sign out of each server first, which deletes its token from Credential
-Manager, then delete `%APPDATA%\jellocal`. If you chose a folder in Settings → Downloads, delete
-Jellocal's downloads from it too; the folder may hold other files.
+off. To remove them too, start before you uninstall: remove each download on the Downloads page,
+which deletes its files wherever you keep downloads, and sign out of each server, which deletes
+its token from Credential Manager. After uninstalling, delete `%APPDATA%\jellocal`.
 
 ## Updates
 
