@@ -46,6 +46,9 @@ jobs:
         if: steps.gstreamer-cache.outputs.cache-hit != 'true'
         run: python scripts/gstreamer.py fetch --dest "$GSTREAMER_ROOT"
 
+      - name: Use the pinned Rust toolchain directly
+        run: dirname "$(rustup which cargo)" >> "$GITHUB_PATH"
+
       - name: Build release app bundle (arm64)
         env:
           JELLOCAL_VERSION: ${{ inputs.tag }}
