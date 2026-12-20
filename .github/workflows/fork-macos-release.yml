@@ -1,0 +1,77 @@
+name: Fork macOS Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to create on this fork
+        type: string
+        default: v0.8.0-fork.1
+
+permissions:
+  contents: write
+
+env:
+  MISE_LOCKED: "1"
+  MISE_AUTO_INSTALL: "false"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-macos-release:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: 2026.11.6
+          cache: true
+          install_args: rust python
+
+      - name: Locate GStreamer
+        id: gst-path
+        run: |
+          version=$(python -c 'import sys; sys.path.insert(0, "scripts"); import gstreamer; print(gstreamer.MACOS_VERSION)')
+          echo "GSTREAMER_ROOT=$RUNNER_TEMP/gstreamer-$version" >> "$GITHUB_ENV"
+
+      - name: Restore GStreamer
+        id: gstreamer-cache
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: ${{ env.GSTREAMER_ROOT }}
+          key: gstreamer-macOS-${{ hashFiles('scripts/gstreamer.py') }}
+
+      - name: Fetch GStreamer
+        if: steps.gstreamer-cache.outputs.cache-hit != 'true'
+        run: python scripts/gstreamer.py fetch --dest "$GSTREAMER_ROOT"
+
+      - name: Build release app bundle (arm64)
+        env:
+          JELLOCAL_VERSION: ${{ inputs.tag }}
+          JELLOCAL_REPOSITORY: ${{ github.repository }}
+        run: |
+          plutil -lint assets/macos/Info.plist assets/macos/entitlements.plist
+          bash scripts/bundle-macos.sh
+          codesign --verify --deep --strict --verbose=2 dist/Jellocal.app
+          python scripts/gstreamer.py check --exe dist/Jellocal.app/Contents/MacOS/jellocal
+
+      - name: Package app bundle
+        run: |
+          mkdir -p out
+          ditto -c -k --keepParent dist/Jellocal.app out/Jellocal-macOS-arm64.zip
+          ls -lh out/Jellocal-macOS-arm64.zip
+
+      - name: Publish GitHub release on fork
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/Jellocal-macOS-arm64.zip --clobber
+          else
+            gh release create "$TAG" out/Jellocal-macOS-arm64.zip \
+              --title "Jellocal $TAG (fork)" \
+              --notes "Fork build of Jellocal with Download season and Download series buttons (macOS arm64, ad-hoc signed)." \
+              --latest
+          fi
