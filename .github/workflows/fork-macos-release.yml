@@ -30,14 +30,14 @@ jobs:
           install_args: rust python
 
       - name: Locate GStreamer
-        id: gst-path
         run: |
-          version=$(python -c 'import sys; sys.path.insert(0, "scripts"); import gstreamer; print(gstreamer.MACOS_VERSION)')
-          echo "GSTREAMER_ROOT=$RUNNER_TEMP/gstreamer-$version" >> "$GITHUB_ENV"
+          root="$HOME/gstreamer"
+          echo "GSTREAMER_ROOT=$root" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$root/lib/pkgconfig" >> "$GITHUB_ENV"
 
       - name: Restore GStreamer
         id: gstreamer-cache
-        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.GSTREAMER_ROOT }}
           key: gstreamer-macOS-${{ hashFiles('scripts/gstreamer.py') }}
